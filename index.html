@@ -1067,6 +1067,7 @@ function updatePlayer(dt){
   if (player.dead){ camera.position.y = lerp(camera.position.y, 0.3, dt*3); return; }
   player.time += dt;
   if (keys.ArrowLeft) player.yaw += 2.4*dt;
+  if (edgeTurn && !locked) player.yaw += edgeTurn*2.6*dt;
   if (keys.ArrowRight) player.yaw -= 2.4*dt;
   if (keys.ArrowUp) player.pitch = clamp(player.pitch + 1.5*dt, -1.3, 1.3);
   if (keys.ArrowDown) player.pitch = clamp(player.pitch - 1.5*dt, -1.3, 1.3);
@@ -1206,10 +1207,17 @@ renderer.domElement.addEventListener('mousedown', e => {
 addEventListener('mouseup', e => { if (e.button === 0) mouseDown = false; if (e.button === 2) rightDown = false; });
 addEventListener('contextmenu', e => e.preventDefault());
 addEventListener('wheel', e => { if (!running || player.weapons.length < 2) return; switchTo((player.cur + (e.deltaY > 0 ? 1 : -1) + player.weapons.length) % player.weapons.length); });
+// Without pointer lock (some embedded browsers refuse it) the mouse still steers:
+// moving turns the view, and holding the cursor near the left or right edge keeps turning.
+let edgeTurn = 0;
 addEventListener('mousemove', e => {
-  if (!locked || !running) return;
-  player.yaw -= e.movementX*0.0022; player.pitch = clamp(player.pitch - e.movementY*0.0022, -1.3, 1.3);
+  if (!running) return;
+  const k = locked ? 0.0022 : 0.004;
+  player.yaw -= e.movementX*k; player.pitch = clamp(player.pitch - e.movementY*k, -1.3, 1.3);
+  if (!locked){ const fx = e.clientX/innerWidth; edgeTurn = fx < 0.1 ? (0.1 - fx)*10 : fx > 0.9 ? -(fx - 0.9)*10 : 0; }
+  else edgeTurn = 0;
 });
+document.addEventListener('mouseleave', () => { edgeTurn = 0; });
 document.addEventListener('pointerlockchange', () => {
   const was = locked; locked = document.pointerLockElement === renderer.domElement;
   if (was && !locked && running) showScreen('paused');
