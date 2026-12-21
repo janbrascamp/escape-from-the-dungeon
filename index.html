@@ -731,12 +731,7 @@ function buildLevel(carry){
   // the temple always has four wind lords, spread over its deepest rooms (never the boss hall)
   if (ship){
     warden = spawnMonster('captain', 8, 5); warden.x = wx(8); warden.z = 6*TS; warden.yaw = Math.PI/2;
-    const deckTiles = [];
-    for (let j=2;j<=9;j++) for (let i=14;i<=33;i++) if (grid[j][i] === 4 && Math.abs(i-ladderTop.i) + Math.abs(j-ladderTop.j) > 4) deckTiles.push([i,j]);
-    const pickT = () => deckTiles[Math.floor(rnd()*deckTiles.length)];
-    for (let k=0;k<4;k++) spawnMonster('pirate', ...pickT());
-    for (let k=0;k<2;k++) spawnMonster('zombiepirate', ...pickT());
-    for (let k=0;k<2;k++){ const [i,j] = pickT(); spawnPickup('potion', wx(i), wx(j)); }
+    // the deck belongs to the captain and the sea monster alone
   }
   if (levelNum >= 2){
     const deep = rooms.filter(r => r.kind === 'room').sort((a,b) => fromStart[b.cx+b.cy*W] - fromStart[a.cx+a.cy*W]).slice(0, 3);
@@ -1193,6 +1188,13 @@ function tricorne(s, trim){
   g.add(cyl(0.27*s, 0.27*s, 0.045*s, felt, 3));
   if (trim){ const t = cyl(0.29*s, 0.29*s, 0.02*s, M(0xc9a040, {metalness:0.6, roughness:0.35}), 3); t.position.y = -0.02*s; g.add(t); }
   const crown = cyl(0.13*s, 0.15*s, 0.16*s, felt, 10); crown.position.y = 0.09*s; g.add(crown);
+  // skull and crossbones on the front
+  const bone = new THREE.MeshStandardMaterial({color:0xf0ead8, emissive:0x2a2620, roughness:0.6}), black = B(0x050505);
+  const em = new THREE.Group(); em.position.set(0, 0.1*s, 0.145*s); em.scale.setScalar(s); g.add(em);
+  for (const r of [0.7, -0.7]){ const b = box(0.13, 0.018, 0.01, bone); b.rotation.z = r; b.position.y = -0.012; em.add(b); }
+  const cran = box(0.06, 0.05, 0.016, bone); cran.position.set(0, 0.012, 0.004); em.add(cran);
+  const jaw = box(0.04, 0.018, 0.016, bone); jaw.position.set(0, -0.02, 0.004); em.add(jaw);
+  for (const x of [-0.014, 0.014]){ const e = box(0.014, 0.014, 0.004, black); e.position.set(x, 0.014, 0.013); em.add(e); }
   return g;
 }
 function buildPirate(zombie){

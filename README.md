@@ -4,7 +4,7 @@ A first-person dungeon crawler that runs in the browser, in three levels. Every 
 
 1. **The Dungeon.** You wake in a cell with nothing but your fists. Fight through skeletons, zombies, spiders and snakes, pick up better weapons, then beat the Warden, take his key and walk out through the gate into the night.
 2. **The Temple.** Recaptured, you wake behind bars in a desert temple, weapons gone. Two armored skeleton guards with bats stand outside the bars; find the rusty dagger in the straw, fight them through the bars, grab the keys from the one who carries them and unlock the cell. Every level 1 monster is here too, plus mummies and wind lords, and the Lizard Warlord guards the way out.
-3. **The Pirate Ship.** Caught again, you wake in the brig of a pirate ship, guarded the same way. Below deck: the level 2 monsters (no mummies) plus pirates and zombie pirates; a ladder at the back of the hold leads up to the deck. On the open deck you can see the sea all around. A chest at the bow always holds a pistol, the captain waits at the stern, and while you're on deck a sea monster keeps rising out of the water to strike at you. Beat the captain and take the rowboat at the stern.
+3. **The Pirate Ship.** Caught again, you wake in the brig of a pirate ship, guarded the same way. Below deck: the level 2 monsters (no mummies) plus pirates and zombie pirates; a ladder at the back of the hold leads up to the deck. On the open deck you can see the sea all around; only the captain and the sea monster are up there. A chest at the bow always holds a pistol, the captain waits at the stern, and while you're on deck a sea monster keeps rising out of the water to strike at you. Beat the captain and take the rowboat at the stern.
 
 ## Monsters
 
