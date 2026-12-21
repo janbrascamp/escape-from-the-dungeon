@@ -16,7 +16,7 @@ A first-person dungeon crawler that runs in the browser, in two levels. Every ru
 | The Warden (level 1 boss) | flaming sword, the gate key | slashes and slams the floor in a ring of fire (watch the glow on the floor); at half health he calls two skeleton guards |
 | Skeleton guard (level 2) | bat, chest plate | guards the cell; the armor halves your damage (a mace does better) and fists do nothing; one carries the cell keys |
 | Mummy (level 2) | – | slow and heavy, hard to knock back; grabs with both arms |
-| Wind lord (level 2, rare) | – | at most two per temple, only in its deeper half (about a third of temples have none); a floating skull and ribcage in a red tornado; throws exploding rocks from a distance, and up close spins at you: no damage, but it hurls you far back. Killing one gives you its power (see below) |
+| Wind lord (level 2) | – | always four per temple, spread over its three deepest rooms, so you meet them late; a floating skull and ribcage in a red tornado; throws exploding rocks from a distance, and up close spins at you: no damage, but it hurls you far back. Killing one gives you its power (see below) |
 | The Lizard Warlord (level 2 boss) | armor, flaming sword, the gate key | fights like the Warden and raises mummies from the sand, at most two at a time |
 
 ## Weapons

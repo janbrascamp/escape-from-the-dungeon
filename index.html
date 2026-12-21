@@ -97,7 +97,7 @@ const LEVELS = {
   1: {name:'The Dungeon', boss:'warden', bossName:'THE WARDEN', fog:0x050403, ambient:0x7080a8, ambientI:0.55, sky:0xcfe0ff, skyLight:0xbfd6ff,
       weights: d => ({snake:0.8-d*0.5, spider:0.6, skeleton:0.7+d*0.7, zombie:0.1+d*1.5})},
   2: {name:'The Temple', boss:'lizard', bossName:'THE LIZARD WARLORD', fog:0x0a0604, ambient:0xa08868, ambientI:0.55, sky:0xffd9a0, skyLight:0xffc080,
-      weights: d => ({snake:0.45-d*0.25, spider:0.4, skeleton:0.45+d*0.4, zombie:0.15+d*0.7, mummy:0.7+d*0.5, windlord:d < 0.5 ? 0 : 0.12 + (d-0.5)*0.5})},
+      weights: d => ({snake:0.45-d*0.25, spider:0.4, skeleton:0.45+d*0.4, zombie:0.15+d*0.7, mummy:0.7+d*0.5})},
 };
 const LV = () => LEVELS[levelNum];
 
@@ -615,11 +615,15 @@ function buildLevel(carry){
       const w = L.weights(d);
       let tot = 0; for (const k in w) tot += w[k];
       let pick = rnd()*tot, type = 'skeleton'; for (const k in w){ pick -= w[k]; if (pick <= 0){ type = k; break; } }
-      if (type === 'windlord' && monsters.filter(m => m.type === 'windlord').length >= 2) type = 'mummy'; // wind lords stay rare
       const i = ri(r.x, r.x+r.w-1), j = ri(r.y, r.y+r.h-1);
       spawnMonster(type, i, j);
       if (type === 'spider' && rnd() < 0.4) spawnMonster('spider', i, j);
     }
+  }
+  // the temple always has four wind lords, spread over its deepest rooms (never the boss hall)
+  if (temple){
+    const deep = rooms.filter(r => r.kind === 'room').sort((a,b) => fromStart[b.cx+b.cy*W] - fromStart[a.cx+a.cy*W]).slice(0, 3);
+    for (let k=0;k<4;k++){ const r = deep[k % deep.length]; spawnMonster('windlord', ri(r.x, r.x+r.w-1), ri(r.y, r.y+r.h-1)); }
   }
   // snakes lurk in a few corridors
   const corr = floors.filter(([i,j]) => grid[j][i] === 2 && fromStart[i+j*W] > 10);
