@@ -437,6 +437,7 @@ function buildLevel(carry){
   const L = LV(), temple = levelNum === 2;
   scene.fog.color.setHex(L.fog); scene.background.setHex(L.fog); ambient.color.setHex(L.ambient); ambient.intensity = L.ambientI;
   document.querySelector('#boss .name').textContent = L.bossName;
+  $('boss').style.display = 'none'; $('log').innerHTML = '';
 
   // floor, ceiling, walls (instanced)
   const floors = [], walls = [];
@@ -1156,6 +1157,7 @@ function damageMonster(m, dmg, o={}){
     alertMonster(m);
     if (m.state === 'idle') m.state = 'chase';
   }
+  if (d.boss) activateBoss();
   m.hp -= dmg;
   m.flash = 0.1; m.mats.forEach(mt => mt.emissive.setHex(0x772010));
   if (m.hp <= 0) killMonster(m);
@@ -1503,10 +1505,16 @@ function updatePlayer(dt){
   for (let j=pj-3;j<=pj+3;j++) for (let i=pi-3;i<=pi+3;i++) if (i>=0 && j>=0 && i<W && j<H) explored[i + j*W] = 1;
   // boss room
   if (!bossActive && warden && !warden.dead && pi >= bossRoom.x && pi < bossRoom.x + bossRoom.w && pj >= bossRoom.y && pj < bossRoom.y + bossRoom.h){
-    bossActive = true; S.roar(warden.x, warden.z); if (warden.type === 'lizard') S.hiss(warden.x, warden.z); say(LV().bossName); $('boss').style.display = 'block';
+    activateBoss();
   }
   // escape
   if (!gate.closed && pi === exitTile.i && pj === exitTile.j && !won){ won = true; S.win(); showScreen(levelNum === 1 ? 'next' : 'won'); }
+}
+// the boss fight starts when you walk into the hall, or as soon as you hurt the boss from anywhere
+function activateBoss(){
+  if (bossActive || !warden || warden.dead) return;
+  bossActive = true; S.roar(warden.x, warden.z); if (warden.type === 'lizard') S.hiss(warden.x, warden.z);
+  say(LV().bossName); $('boss').style.display = 'block';
 }
 function drinkPotion(){
   if (player.dead || !player.potions) return;
