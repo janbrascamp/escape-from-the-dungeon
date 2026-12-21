@@ -643,7 +643,7 @@ function buildLevel(carry){
   const keep = carry ? {kills:player.kills, time:player.time} : {kills:0, time:0};
   Object.assign(player, {x:wx(startRoom.cx), z:wx(startRoom.cy), yaw:0, pitch:0, hp:100, maxHp:100, stamina:1,
     weapons:['fists'], cur:0, shield:false, blocking:false, potions:0, atkT:-1, cd:0, struck:false, poison:0,
-    hurtT:0, shake:0, bob:0, stepT:0, dead:false, kills:keep.kills, time:keep.time, switchT:0, kx:0, kz:0, airT:0});
+    hurtT:0, shake:0, bob:0, stepT:0, dead:false, kills:keep.kills, time:keep.time, switchT:0, kx:0, kz:0, airT:0, rockPower:false, rockCd:0});
   // face the way out of the cell
   player.yaw = temple ? -Math.PI/2 : Math.atan2(-(startRoom.cx > W/2 ? -1 : 1), -(startRoom.cy > H/2 ? -1 : 1));
   slotsDirty = true;
@@ -1135,7 +1135,7 @@ function damageMonster(m, dmg, o={}){
     S.clang(m.x, m.z); sparks(m.x, 1.35, m.z);
   }
   if (!o.dot){
-    if (d.shield && !o.crush && m.state !== 'windup'){
+    if (d.shield && !o.crush && !o.blast && m.state !== 'windup'){
       const tp = Math.atan2(player.x - m.x, player.z - m.z);
       if (Math.abs(angDiff(m.yaw, tp)) < 1.0){ blocked = true; dmg *= 0.25; S.clang(m.x, m.z); m.shieldJolt = 0.15; sparks(m.x + Math.sin(m.yaw)*0.5, 1.3, m.z + Math.cos(m.yaw)*0.5); }
     }
@@ -1163,6 +1163,10 @@ function killMonster(m){
   for (const [item, p] of m.def.drops) if (Math.random() < p) spawnPickup(item, m.x + (Math.random()-.5)*0.8, m.z + (Math.random()-.5)*0.8);
   if (m.hasKey && celldoor && celldoor.closed){ spawnPickup('cellkey', celldoor.x + 0.45, wx(celldoor.j) + (Math.random()-.5)*0.5); say('The guard\'s keys clatter down by the bars. Grab them!'); }
   if (m.P.tornado){ m.g.remove(m.P.tornado); m.g.remove(m.P.rock); }
+  if (m.type === 'windlord' && !player.rockPower){
+    player.rockPower = true; player.rockCd = 0; slotsDirty = true; S.pickup();
+    say('You took the wind lord\'s power! Press R to throw an exploding rock.');
+  }
   if (m.def.bones){ shatter(m); S.hitBone(m.x, m.z); S.rattle(m.x, m.z); }
   if (m.def.boss){
     S.roar(m.x, m.z); slamRing.material.opacity = 0;
@@ -1275,12 +1279,23 @@ function launchRock(m){
   projectiles.push({g, r, x, y, z, vx:(tx-x)/T, vz:(tz-z)/T, vy:(0.6-y)/T + 6*T, t:0});
   S.heavySwing(x, z);
 }
+const ROCK_CD = 2.5;
+function throwRock(){
+  if (!player.rockPower || player.dead || player.rockCd > 0) return;
+  const cp = Math.cos(player.pitch), fx = -Math.sin(player.yaw)*cp, fy = Math.sin(player.pitch), fz = -Math.cos(player.yaw)*cp;
+  const g = new THREE.Group(), r = new THREE.Mesh(rockGeo, M(0x6a4a30, {emissive:0x601400})); g.add(r, glowSprite(0xffa030, 0.7, 0.7));
+  const x = player.x + fx*0.6, y = EYE - 0.15 + fy*0.6, z = player.z + fz*0.6;
+  g.position.set(x, y, z); level.add(g);
+  projectiles.push({g, r, x, y, z, vx:fx*15, vy:fy*15 + 2.5, vz:fz*15, t:0, mine:true});
+  player.rockCd = ROCK_CD; S.heavySwing(); 
+}
 function updateProjectiles(dt){
   for (const p of projectiles.slice()){
     p.t += dt; p.vy -= 12*dt; p.x += p.vx*dt; p.y += p.vy*dt; p.z += p.vz*dt;
     p.g.position.set(p.x, p.y, p.z); p.r.rotation.x += dt*6; p.r.rotation.y += dt*4;
     if (Math.random() < dt*30) particle(p.x, p.y, p.z, 0, 0.3, 0, 0.35, 0.15, 0xff5020, true, 0);
-    const hitP = Math.hypot(p.x - player.x, p.z - player.z) < 0.55 && p.y < 2.0;
+    const hitP = p.mine ? monsters.some(m => !m.dead && Math.hypot(p.x - m.x, p.z - m.z) < m.def.radius + 0.25 && p.y < m.def.height + m.y)
+                        : Math.hypot(p.x - player.x, p.z - player.z) < 0.55 && p.y < 2.0;
     if (p.y <= 0.15 || solid(Math.floor(p.x/TS), Math.floor(p.z/TS)) || hitP || p.t > 4) explodeRock(p);
   }
 }
@@ -1292,6 +1307,21 @@ function explodeRock(p){
   for (let k=0;k<12;k++) puff(p.x, y, p.z, 0x6a4a30);
   const d = Math.hypot(p.x - player.x, p.z - player.z);
   if (d < 3.5) player.shake = Math.max(player.shake, 0.4*(1 - d/3.5));
+  if (p.mine){
+    // a little back from a wall, so the blast reaches monsters standing against it
+    const bx = p.x - p.vx*0.02, bz = p.z - p.vz*0.02;
+    let hit = 0;
+    for (const m of monsters){
+      if (m.dead) continue;
+      const md = Math.hypot(m.x - bx, m.z - bz);
+      if (md > 2.6 + m.def.radius || !los(bx, bz, m.x, m.z)) continue;
+      damageMonster(m, 30*(1 - clamp(md/2.6, 0, 1)*0.5), {blast:true});
+      if (!m.dead){ const l = md || 1, kb = m.def.boss ? 1.5 : 7*(m.def.kb || 1); m.kx += (m.x - bx)/l*kb; m.kz += (m.z - bz)/l*kb; }
+      hit++;
+    }
+    if (hit){ $('cross').classList.add('hit'); setTimeout(() => $('cross').classList.remove('hit'), 120); }
+    return;
+  }
   if (d < 2.2) hurtPlayer(MON.windlord.dmg*(1 - d/2.2*0.6), {x:p.x, z:p.z}, {fire:true});
 }
 function knockPlayer(vx, vz){
@@ -1445,6 +1475,7 @@ function updatePlayer(dt){
     if (Math.hypot(player.kx, player.kz) < 0.2) player.kx = player.kz = 0;
   }
   player.airT = Math.max(0, (player.airT || 0) - dt);
+  if (player.rockCd > 0){ player.rockCd -= dt; if (player.rockCd <= 0) slotsDirty = true; }
   // attacking
   player.cd -= dt; player.switchT = Math.max(0, player.switchT - dt);
   if ((mouseDown || keys.Space) && player.cd <= 0 && !player.blocking && player.switchT <= 0){
@@ -1512,8 +1543,11 @@ function updateHUD(){
     let h = player.weapons.map((w, k) => `<div class="slot ${k === player.cur ? 'on' : ''}"><b>${k+1}</b>${WEAPONS[w].name}</div>`).join('');
     if (player.shield) h += `<div class="slot extra"><b>RMB / F</b>Shield</div>`;
     h += `<div class="slot extra"><b>Q</b>Potions: ${player.potions}</div>`;
+    if (player.rockPower) h += `<div class="slot extra" id="rockslot"><b>R</b>Rock: <span></span></div>`;
     $('slots').innerHTML = h;
   }
+  const rs = document.querySelector('#rockslot span');
+  if (rs){ rs.textContent = player.rockCd > 0 ? player.rockCd.toFixed(1) + 's' : 'ready'; rs.parentNode.classList.toggle('on', !(player.rockCd > 0)); }
   const np = !player.dead && nearestPickup();
   let pr = '';
   if (np){
@@ -1530,7 +1564,7 @@ function showScreen(kind){
   const t = Math.floor(player.time || 0), time = `${Math.floor(t/60)}:${String(t%60).padStart(2,'0')}`;
   if (kind === 'title') el.innerHTML = `<div class="box"><h1>Escape from the Dungeon</h1>
     <p>You wake on cold straw. The lock on your cell has rusted through.<br>Somewhere below, the Warden carries the key to the outer gate.<br>Skeletons, zombies, spiders and snakes stand between you and the night air.</p>
-    <div class="keys"><span>W A S D</span><span>move (Shift to run)</span><span>Mouse</span><span>look (or arrow keys)</span><span>Left click / Space</span><span>attack</span><span>Right click / F</span><span>block, once you have a shield</span><span>E</span><span>pick up a weapon</span><span>1 – 4 / wheel</span><span>switch weapon</span><span>Q</span><span>drink a potion</span><span>M</span><span>map</span></div>
+    <div class="keys"><span>W A S D</span><span>move (Shift to run)</span><span>Mouse</span><span>look (or arrow keys)</span><span>Left click / Space</span><span>attack</span><span>Right click / F</span><span>block, once you have a shield</span><span>E</span><span>pick up a weapon</span><span>1 – 4 / wheel</span><span>switch weapon</span><span>Q</span><span>drink a potion</span><span>R</span><span>throw an exploding rock (beat a wind lord first)</span><span>M</span><span>map</span></div>
     <button id="go">${levelNum === 1 ? 'Enter the dungeon' : 'Enter the temple'}</button><p class="dim">Headphones recommended.${levelNum === 1 ? ' · <a href="#" id="skip" style="color:#c9a96a">Start in level 2, the temple</a>' : ''}</p></div>`;
   if (kind === 'paused') el.innerHTML = `<div class="box"><h2>Paused</h2><button id="go">Continue</button><p class="dim">Esc frees the mouse.</p></div>`;
   if (kind === 'dead') el.innerHTML = `<div class="box"><h2>You died</h2><p>${levelNum === 1 ? 'The dungeon' : 'The temple'} keeps you. Monsters slain: ${player.kills}. Time: ${time}.</p><button id="again">Try again</button></div>`;
@@ -1561,6 +1595,7 @@ addEventListener('keydown', e => {
   if (e.code === 'Space' || e.code.startsWith('Arrow')) e.preventDefault();
   if (e.code === 'KeyE'){ const p = nearestPickup(); if (p) takePickup(p); }
   if (e.code === 'KeyQ') drinkPotion();
+  if (e.code === 'KeyR') throwRock();
   if (e.code === 'KeyM'){ mapBig = !mapBig; $('minimap').classList.toggle('big', mapBig); }
   const n = ['Digit1','Digit2','Digit3','Digit4'].indexOf(e.code);
   if (n >= 0 && n < player.weapons.length && n !== player.cur) switchTo(n);
@@ -1643,7 +1678,7 @@ requestAnimationFrame(frame);
 
 if (DEBUG) window.__dg = {player, get monsters(){ return monsters; }, get warden(){ return warden; }, grid:() => grid, gate:() => gate, bossRoom:() => bossRoom, exitTile:() => exitTile, startRoom:() => startRoom,
   regen(sd, lv){ seed = sd; if (lv) levelNum = lv; buildLevel(); }, celldoor:() => celldoor, get projectiles(){ return projectiles; }, level:() => levelNum, info:() => renderer.info.render, sim(sec){ for (let t=0;t<sec && running;t+=1/60) update(1/60); },
-  tp(i, j){ player.x = wx(i); player.z = wx(j); }, god(on=true){ window.__god = on; }, give(t){ spawnPickup(t, player.x, player.z); }, seed:() => seed};
+  tp(i, j){ player.x = wx(i); player.z = wx(j); }, god(on=true){ window.__god = on; }, rock(){ player.rockPower = true; slotsDirty = true; }, throwRock, give(t){ spawnPickup(t, player.x, player.z); }, seed:() => seed};
 </script>
 </body>
 </html>

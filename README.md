@@ -16,7 +16,7 @@ A first-person dungeon crawler that runs in the browser, in two levels. Every ru
 | The Warden (level 1 boss) | flaming sword, the gate key | slashes and slams the floor in a ring of fire (watch the glow on the floor); at half health he calls two skeleton guards |
 | Skeleton guard (level 2) | bat, chest plate | guards the cell; the armor halves your damage (a mace does better) and fists do nothing; one carries the cell keys |
 | Mummy (level 2) | – | slow and heavy, hard to knock back; grabs with both arms |
-| Wind lord (level 2) | – | a floating skull and ribcage in a red tornado; throws exploding rocks from a distance, and up close spins at you: no damage, but it hurls you far back |
+| Wind lord (level 2) | – | a floating skull and ribcage in a red tornado; throws exploding rocks from a distance, and up close spins at you: no damage, but it hurls you far back. Killing one gives you its power (see below) |
 | The Lizard Warlord (level 2 boss) | armor, flaming sword, the gate key | fights like the Warden and raises mummies from the sand, at most two at a time |
 
 ## Weapons
@@ -37,6 +37,8 @@ You start with fists. Weapons lie on the floor, and monsters drop theirs: skelet
 
 Healing potions (Q to drink, up to 5) heal 40 and cure poison.
 
+**Rock throw.** Kill a wind lord and you take its power: R throws an exploding rock where you aim. It arcs, blows up on the first monster, wall or floor it hits, and hurts and knocks back every monster within about 2.5 m (around 25–30 damage, straight through shields). It never hurts you. Cooldown 2.5 s, shown in the bottom bar.
+
 ## Controls
 
 | Action | Keys |
@@ -48,6 +50,7 @@ Healing potions (Q to drink, up to 5) heal 40 and cure poison.
 | Pick up | E |
 | Switch weapon | 1–4 or mouse wheel |
 | Drink potion | Q |
+| Throw exploding rock | R (after killing a wind lord) |
 | Map | M |
 | Pause | Esc or P |
 
