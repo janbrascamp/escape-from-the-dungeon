@@ -59,6 +59,7 @@
 <div id="prompt" class="ov"></div>
 <div id="log" class="ov"></div>
 <canvas id="minimap" class="ov" width="176" height="176"></canvas>
+<div id="fade" class="ov" style="inset:0;background:#000;opacity:0;transition:opacity .25s;z-index:5"></div>
 <div id="screen"></div>
 
 <script type="module">
@@ -90,14 +91,17 @@ const WEAPONS = {
   mace:       {name:'Mace',          dmg:20, reach:2.0, cd:0.72, arc:1.2, style:'swing', crush:true},
   spear:      {name:'Spear',         dmg:15, reach:3.0, cd:0.66, arc:0.6, style:'thrust'},
   flamesword: {name:'Flaming Sword', dmg:34, reach:2.5, cd:0.5,  arc:1.5, style:'swing', fire:true},
+  pistol:     {name:'Pistol',        dmg:30, reach:22,  cd:1.3,  arc:0,   style:'shoot', ranged:true},
 };
 
-let levelNum = clamp(parseInt(params.get('level')) || 1, 1, 2);
+let levelNum = clamp(parseInt(params.get('level')) || 1, 1, 3);
 const LEVELS = {
   1: {name:'The Dungeon', boss:'warden', bossName:'THE WARDEN', fog:0x050403, ambient:0x7080a8, ambientI:0.55, sky:0xcfe0ff, skyLight:0xbfd6ff,
       weights: d => ({snake:0.8-d*0.5, spider:0.6, skeleton:0.7+d*0.7, zombie:0.1+d*1.5})},
   2: {name:'The Temple', boss:'lizard', bossName:'THE LIZARD WARLORD', fog:0x0a0604, ambient:0xa08868, ambientI:0.55, sky:0xffd9a0, skyLight:0xffc080,
       weights: d => ({snake:0.45-d*0.25, spider:0.4, skeleton:0.45+d*0.4, zombie:0.15+d*0.7, mummy:0.7+d*0.5})},
+  3: {name:'The Pirate Ship', boss:'captain', bossName:'THE CAPTAIN', fog:0x080604, ambient:0x9a8068, ambientI:0.5, sky:0x9ec0dc, skyLight:0xffffff,
+      weights: d => ({snake:0.3, spider:0.2, skeleton:0.35+d*0.3, zombie:0.1+d*0.4, pirate:0.6+d*0.5, zombiepirate:0.6+d*0.5})},
 };
 const LV = () => LEVELS[levelNum];
 
@@ -111,9 +115,12 @@ document.body.prepend(renderer.domElement);
 const scene = new THREE.Scene();
 scene.background = new THREE.Color(0x050403);
 scene.fog = new THREE.FogExp2(0x050403, 0.075);
-const camera = new THREE.PerspectiveCamera(72, innerWidth/innerHeight, 0.05, 70);
+const camera = new THREE.PerspectiveCamera(72, innerWidth/innerHeight, 0.05, 220);
 camera.rotation.order = 'YXZ';
 const ambient = new THREE.AmbientLight(0x7080a8, 0.55); scene.add(ambient);
+// daylight on the ship's deck (off everywhere else)
+const sun = new THREE.DirectionalLight(0xfff0d8, 0); sun.position.set(30, 60, 20); scene.add(sun);
+const hemi = new THREE.HemisphereLight(0xbcd8ff, 0x4a3420, 0); scene.add(hemi);
 const lantern = new THREE.PointLight(0xffc489, 5, 13, 1.1);
 scene.add(lantern);
 const torchLights = [];
@@ -205,6 +212,33 @@ const bandageTex = canvasTex(64, (x,s) => {
   for (let k=0;k<14;k++){ const y = trnd()*s; x.strokeStyle = `rgba(${60+trnd()*40|0},${50+trnd()*30|0},30,0.5)`; x.lineWidth = 1+trnd()*2; x.beginPath(); x.moveTo(0,y); x.lineTo(s,y+(trnd()-0.5)*20); x.stroke(); }
   speckle(x, s, 400, 0.15);
 });
+function planks(base, n, vertical, lo, hi){
+  return canvasTex(256, (x,s) => {
+    x.fillStyle = base; x.fillRect(0,0,s,s);
+    const h = s/n;
+    for (let r=0;r<n;r++){
+      const v = lo + trnd()*(hi-lo);
+      x.fillStyle = `rgb(${v|0},${v*0.7|0},${v*0.45|0})`;
+      if (vertical) x.fillRect(r*h+1, 0, h-2, s); else x.fillRect(0, r*h+1, s, h-2);
+      x.strokeStyle = 'rgba(30,18,8,0.3)'; x.lineWidth = 1;
+      for (let k=0;k<4;k++){ const o = r*h + 3 + trnd()*(h-6); x.beginPath(); if (vertical){ x.moveTo(o,0); x.lineTo(o+(trnd()-0.5)*6,s); } else { x.moveTo(0,o); x.lineTo(s,o+(trnd()-0.5)*6); } x.stroke(); }
+      const seam = trnd()*s; x.fillStyle = 'rgba(20,12,5,0.7)';
+      if (vertical) x.fillRect(r*h, seam, h, 2); else x.fillRect(seam, r*h, 2, h);
+      x.fillStyle = 'rgba(15,10,5,0.8)';
+      for (const e of [6, s-6]){ x.beginPath(); if (vertical) x.arc(r*h+h/2, e, 1.8, 0, 7); else x.arc(e, r*h+h/2, 1.8, 0, 7); x.fill(); }
+    }
+    speckle(x, s, 1500, 0.06);
+  });
+}
+const shipWallTex = planks('#1e140a', 8, false, 70, 100);
+const shipFloorTex = planks('#1e140a', 6, true, 80, 110);
+const shipCeilTex = canvasTex(128, (x,s) => { x.fillStyle = '#20160c'; x.fillRect(0,0,s,s); x.fillStyle = '#3a2814'; x.fillRect(0, s*0.4, s, s*0.2); speckle(x, s, 1500, 0.1); });
+const deckTex = planks('#3a2a18', 6, false, 135, 165);
+const waterTex = canvasTex(256, (x,s) => {
+  x.fillStyle = '#1d4a6a'; x.fillRect(0,0,s,s);
+  for (let k=0;k<260;k++){ const y = trnd()*s, xx = trnd()*s, w = 8 + trnd()*30; x.strokeStyle = `rgba(190,225,255,${0.1 + trnd()*0.2})`; x.lineWidth = 1 + trnd()*1.5; x.beginPath(); x.moveTo(xx, y); x.quadraticCurveTo(xx + w/2, y - 3, xx + w, y); x.stroke(); }
+});
+waterTex.repeat.set(90, 90);
 const flameTex = canvasTex(64, (x,s) => {
   const g = x.createRadialGradient(s/2,s/2,0,s/2,s/2,s/2);
   g.addColorStop(0,'rgba(255,255,255,1)'); g.addColorStop(0.35,'rgba(255,255,255,0.6)'); g.addColorStop(1,'rgba(255,255,255,0)');
@@ -250,6 +284,13 @@ function makeWeaponMesh(type){
   } else if (type==='spear'){
     const c = cyl(0.025, 0.025, 2.0, wood, 8); c.position.y = 0.5; g.add(c);
     const tip = new THREE.Mesh(new THREE.ConeGeometry(0.055, 0.28, 6), steel); tip.position.y = 1.64; g.add(tip);
+  } else if (type==='pistol'){
+    const barrel = cyl(0.025, 0.03, 0.36, dark, 8); barrel.position.y = 0.2; g.add(barrel);
+    const body = box(0.05, 0.2, 0.07, wood); body.position.set(0, 0.04, -0.03); g.add(body);
+    const grip = box(0.05, 0.07, 0.18, wood); grip.position.set(0, -0.03, -0.13); grip.rotation.x = 0.4; g.add(grip);
+    const hammer = box(0.02, 0.05, 0.03, dark); hammer.position.set(0, 0.08, -0.07); g.add(hammer);
+    const cap = box(0.055, 0.04, 0.06, M(0xc9a040, {metalness:0.6, roughness:0.35})); cap.position.set(0, -0.06, -0.21); g.add(cap);
+    g.userData.muzzle = 0.38;
   } else if (type==='fists'){
     g.add(box(0.11, 0.1, 0.13, M(0xc89a7a)));
   } else if (type==='shield'){
@@ -339,6 +380,11 @@ const S = {
   moan(x,z){ const d=sp(x,z); if(!d) return; tone(150+Math.random()*30,1.2,{type:'triangle',vol:0.2,f2:95,attack:0.2,lp:600,dest:d}); noise(0.9,{vol:0.08,type:'lowpass',f:500,attack:0.2,dest:d}); },
   wind(x,z){ const d=sp(x,z); if(!d) return; noise(0.9,{vol:0.3,f:300,f2:1300,q:2,attack:0.1,dest:d}); },
   boom(x,z){ const d=sp(x,z)||master; tone(55,0.6,{type:'triangle',vol:0.6,f2:28,dest:d}); noise(0.7,{vol:0.5,type:'lowpass',f:900,f2:140,dest:d}); },
+  gunshot(x,z){ const d = x === undefined ? master : (sp(x,z) || master); noise(0.35,{vol:0.7,f:1800,f2:250,q:0.7,dest:d}); tone(140,0.18,{type:'square',vol:0.25,f2:45,lp:900,dest:d}); },
+  shout(x,z){ const d=sp(x,z); if(!d) return; tone(190+Math.random()*50,0.35,{type:'sawtooth',vol:0.22,f2:140,lp:1100,attack:0.03,dest:d}); },
+  seaRoar(){ tone(48,2.2,{type:'sawtooth',vol:0.4,f2:30,attack:0.3,lp:300}); noise(1.6,{vol:0.35,type:'lowpass',f:700,f2:180,attack:0.05}); },
+  splash(x,z){ const d=sp(x,z)||master; noise(0.9,{vol:0.45,type:'lowpass',f:2200,f2:300,dest:d}); },
+  creak(){ tone(90+Math.random()*40,0.5,{type:'sawtooth',vol:0.04,f2:70,lp:500,attack:0.1}); },
   drip(){ const d = actx && actx.createStereoPanner(); if(!d) return; d.pan.value = Math.random()*2-1; d.connect(master); tone(1800+Math.random()*600,0.09,{vol:0.05,f2:900,dest:d}); },
 };
 
@@ -347,7 +393,10 @@ let level, grid, rooms, startRoom, bossRoom, gate, exitTile, flow, explored, pro
 let monsters = [], pickups = [], particles = [], debris = [];
 let warden = null, bossActive = false, won = false, slamRing = null, exitLight = null;
 let celldoor = null, guardRoom = null, projectiles = [], fistWarned = false, introPending = true;
-const monSound = m => ({skeleton:S.rattle, guard:S.rattle, zombie:S.groan, spider:S.chitter, snake:S.hiss, mummy:S.moan, windlord:S.wind})[m.type];
+let ladderTop = null, ladderRoom = null, ladders = [], tracers = [], serpent = null, seaT = 8, serpentSeen = false, deckSeen = false, climbing = false;
+const monSound = m => ({skeleton:S.rattle, guard:S.rattle, zombie:S.groan, spider:S.chitter, snake:S.hiss, mummy:S.moan, windlord:S.wind, pirate:S.shout, zombiepirate:S.groan})[m.type];
+// level 3 has two worlds you never see at once: the deck (rows 0-10) and below deck
+const zoneAt = (x, z) => levelNum === 3 && z < 11*TS ? 'deck' : 'below';
 const player = {};
 
 function solid(i, j){
@@ -366,13 +415,56 @@ function los(x0, z0, x1, z1){
   return true;
 }
 
+function carveCorridor(a, b){
+  let x = a.cx, y = a.cy;
+  const sx = () => { while (x !== b.cx){ x += Math.sign(b.cx-x); if (!grid[y][x]) grid[y][x] = 2; } };
+  const sy = () => { while (y !== b.cy){ y += Math.sign(b.cy-y); if (!grid[y][x]) grid[y][x] = 2; } };
+  if (rnd() < 0.5){ sx(); sy(); } else { sy(); sx(); }
+}
+function tryGenShip(){
+  grid = []; for (let j=0;j<H;j++) grid.push(new Uint8Array(W));
+  rooms = []; celldoor = null; guardRoom = null;
+  // the deck: rows 2-9, stern at x=5, the bow tapering to a point
+  for (let j=2;j<=9;j++) for (let i=5;i<=34;i++) grid[j][i] = 4;
+  for (let k=1;k<=5;k++){ const half = Math.max(0, 4-k); for (let j=5-half;j<=6+half;j++) grid[j][34+k] = 4; }
+  grid[5][4] = 3; grid[5][3] = 3; // the gap in the stern rail and the gangplank to the rowboat
+  gate = {i:4, j:5, closed:true, t:-1}; exitTile = {i:3, j:5};
+  bossRoom = {x:5, y:2, w:9, h:8, kind:'deck', cx:9, cy:5};
+  ladderTop = {i:20, j:5};
+  // below deck, from row 13 down
+  const cellY = ri(17, 21);
+  startRoom = {x:2, y:cellY-1, w:3, h:3, kind:'start'};
+  guardRoom = {x:6, y:cellY-2, w:5, h:5, kind:'guard'};
+  ladderRoom = {w:6, h:6, kind:'ladder'}; ladderRoom.x = W - ladderRoom.w - ri(3,6); ladderRoom.y = H - ladderRoom.h - ri(3,7);
+  rooms.push(startRoom, guardRoom, ladderRoom);
+  const overlaps = r => rooms.some(o => r.x < o.x+o.w+2 && r.x+r.w+2 > o.x && r.y < o.y+o.h+2 && r.y+r.h+2 > o.y);
+  let tries = 0;
+  while (rooms.length < 13 && tries++ < 600){
+    const r = {w:ri(4,8), h:ri(4,7), kind:'room'}; r.x = ri(2, W-r.w-3); r.y = ri(13, H-r.h-3);
+    if (!overlaps(r)) rooms.push(r);
+  }
+  for (const r of rooms){ r.cx = r.x + (r.w>>1); r.cy = r.y + (r.h>>1); for (let j=r.y;j<r.y+r.h;j++) for (let i=r.x;i<r.x+r.w;i++) grid[j][i] = 1; }
+  grid[cellY][5] = 1;
+  const done = [guardRoom], rest = rooms.filter(r => r !== guardRoom && r !== startRoom);
+  while (rest.length){
+    let best = null, bd = 1e9;
+    for (const a of done) for (const b of rest){ const d = Math.abs(a.cx-b.cx) + Math.abs(a.cy-b.cy); if (d < bd){ bd = d; best = [a,b]; } }
+    carveCorridor(best[0], best[1]); done.push(best[1]); rest.splice(rest.indexOf(best[1]), 1);
+  }
+  for (let k=0;k<3;k++){ const a = rooms[ri(1,rooms.length-1)], b = rooms[ri(1,rooms.length-1)]; if (a !== b) carveCorridor(a, b); }
+  celldoor = {i:5, j:cellY, x:6*TS, closed:true, t:-1};
+  const tmp = new Int16Array(W*H); bfs(startRoom.cx, startRoom.cy, tmp);
+  let c = 0; for (const v of tmp) if (v >= 0) c++;
+  return c === 10;
+}
 function tryGen(){
+  if (levelNum === 3) return tryGenShip();
   grid = []; for (let j=0;j<H;j++) grid.push(new Uint8Array(W));
   rooms = [];
   const overlaps = r => rooms.some(o => r.x < o.x+o.w+2 && r.x+r.w+2 > o.x && r.y < o.y+o.h+2 && r.y+r.h+2 > o.y);
   celldoor = null; guardRoom = null;
   let cellY = 0;
-  if (levelNum === 2){
+  if (levelNum >= 2){
     cellY = ri(4, 8);
     startRoom = {x:2, y:cellY-1, w:3, h:3, kind:'start'};
     guardRoom = {x:6, y:cellY-2, w:5, h:5, kind:'guard'};
@@ -434,31 +526,37 @@ function buildLevel(carry){
   flow = new Int16Array(W*H); explored = new Uint8Array(W*H);
   monsters = []; pickups = []; particles.forEach(p => p.s.visible = false); debris = []; props = []; torches = [];
   bossActive = false; won = false; warden = null; projectiles = []; fistWarned = false; introPending = true;
-  const L = LV(), temple = levelNum === 2;
+  ladders = []; tracers = []; serpent = null; seaT = 8; serpentSeen = false; deckSeen = false; climbing = false;
+  if (levelNum !== 3){ ladderTop = null; ladderRoom = null; }
+  const L = LV(), temple = levelNum === 2, ship = levelNum === 3;
   scene.fog.color.setHex(L.fog); scene.background.setHex(L.fog); ambient.color.setHex(L.ambient); ambient.intensity = L.ambientI;
   document.querySelector('#boss .name').textContent = L.bossName;
   $('boss').style.display = 'none'; $('log').innerHTML = '';
 
   // floor, ceiling, walls (instanced)
-  const floors = [], walls = [];
+  const floors = [], walls = [], deckFloors = [];
+  const roofed = v => ship ? (v === 1 || v === 2) : v > 0;
   for (let j=0;j<H;j++) for (let i=0;i<W;i++){
-    if (grid[j][i]) floors.push([i,j]);
-    else { let n = false; for (let dj=-1;dj<=1;dj++) for (let di=-1;di<=1;di++){ const a=i+di,b=j+dj; if (a>=0&&b>=0&&a<W&&b<H&&grid[b][a]) n = true; } if (n) walls.push([i,j]); }
+    if (grid[j][i]) (roofed(grid[j][i]) ? floors : deckFloors).push([i,j]);
+    else { let n = false; for (let dj=-1;dj<=1;dj++) for (let di=-1;di<=1;di++){ const a=i+di,b=j+dj; if (a>=0&&b>=0&&a<W&&b<H&&roofed(grid[b][a])) n = true; } if (n) walls.push([i,j]); }
   }
+  const tFloor = ship ? shipFloorTex : temple ? templeFloorTex : floorTex, tCeil = ship ? shipCeilTex : temple ? templeCeilTex : ceilTex, tWall = ship ? shipWallTex : temple ? templeWallTex : wallTex;
   const dummy = new THREE.Object3D();
-  const fm = new THREE.InstancedMesh(new THREE.PlaneGeometry(TS,TS), M(0xffffff,{map:temple ? templeFloorTex : floorTex, bumpMap:temple ? templeFloorTex : floorTex, bumpScale:2}), floors.length);
-  const cm = new THREE.InstancedMesh(new THREE.PlaneGeometry(TS,TS), M(0xffffff,{map:temple ? templeCeilTex : ceilTex}), floors.length);
+  const fm = new THREE.InstancedMesh(new THREE.PlaneGeometry(TS,TS), M(0xffffff,{map:tFloor, bumpMap:tFloor, bumpScale:2}), floors.length);
+  const cm = new THREE.InstancedMesh(new THREE.PlaneGeometry(TS,TS), M(0xffffff,{map:tCeil}), floors.length);
   floors.forEach(([i,j],k) => {
     dummy.position.set(wx(i), 0, wx(j)); dummy.rotation.set(-Math.PI/2, 0, 0); dummy.updateMatrix(); fm.setMatrixAt(k, dummy.matrix);
     dummy.position.y = WALL_H; dummy.rotation.set(Math.PI/2, 0, 0); dummy.updateMatrix(); cm.setMatrixAt(k, dummy.matrix);
   });
-  const wm = new THREE.InstancedMesh(new THREE.BoxGeometry(TS, WALL_H, TS), M(0xffffff,{map:temple ? templeWallTex : wallTex, bumpMap:temple ? templeWallTex : wallTex, bumpScale:3}), walls.length);
+  const wm = new THREE.InstancedMesh(new THREE.BoxGeometry(TS, WALL_H, TS), M(0xffffff,{map:tWall, bumpMap:tWall, bumpScale:3}), walls.length);
   walls.forEach(([i,j],k) => { dummy.position.set(wx(i), WALL_H/2, wx(j)); dummy.rotation.set(0,0,0); dummy.updateMatrix(); wm.setMatrixAt(k, dummy.matrix); });
+  fm.userData.zone = cm.userData.zone = wm.userData.zone = 'below';
   level.add(fm, cm, wm);
 
   // torches
   const cands = [];
   for (const [i,j] of floors) for (const [di,dj] of [[1,0],[-1,0],[0,1],[0,-1]]) if (grid[j+dj] && grid[j+dj][i+di] === 0) cands.push([i,j,di,dj]);
+  if (ship && ladderRoom){ const lx = wx(ladderRoom.cx), lz = wx(ladderRoom.cy); buildLadderBelow(lx, lz); }
   for (let k=cands.length-1;k>0;k--){ const r = Math.floor(rnd()*(k+1)); [cands[k],cands[r]] = [cands[r],cands[k]]; }
   const stick = M(temple ? 0x8a6a30 : 0x4a3220), iron = M(temple ? 0x8a6020 : 0x2a2a2e,{metalness:0.6,roughness:0.5});
   for (const [i,j,di,dj] of cands){
@@ -480,6 +578,12 @@ function buildLevel(carry){
   const sand = M(0xc8a878, {roughness:0.85}), terracotta = M(0xa0582d, {roughness:0.7}), goldM = M(0xc9a040, {metalness:0.6, roughness:0.35});
   const brazier = (x, z) => {
     const g = new THREE.Group(); g.position.set(x, 0, z);
+    if (ship){ // a ship's lantern hanging from the beams
+      const ch = box(0.03, 0.8, 0.03, band); ch.position.y = WALL_H - 0.4; g.add(ch);
+      const fr = box(0.26, 0.34, 0.26, M(0x8a6020, {metalness:0.6, roughness:0.4, transparent:true, opacity:0.6})); fr.position.y = WALL_H - 0.95; g.add(fr);
+      const f1 = glowSprite(0xff9a40, 0.5), f2 = glowSprite(0xffe08a, 0.25); f1.position.y = f2.position.y = WALL_H - 0.95; g.add(f1, f2);
+      level.add(g); torches.push({i:Math.floor(x/TS), j:Math.floor(z/TS), x, z, f1, f2, ph:rnd()*10}); return;
+    }
     const st = cyl(0.06, 0.12, 0.9, goldM, 8); st.position.y = 0.45; g.add(st);
     const bowl = cyl(0.32, 0.18, 0.2, goldM, 12); bowl.position.y = 0.98; g.add(bowl);
     const f1 = glowSprite(0xff7a20, 0.9), f2 = glowSprite(0xffe08a, 0.45); f1.position.y = 1.3; f2.position.y = 1.22; g.add(f1, f2);
@@ -563,6 +667,8 @@ function buildLevel(carry){
     }
   }
 
+  if (ship) buildDeck(dummy, deckFloors, woodM, band);
+  else {
   // gate bars and the exit glow
   const bars = new THREE.Group(); bars.position.set(gate.i*TS + 0.15, 0, gate.j*TS);
   for (let k=0;k<7;k++){ const b = cyl(0.04, 0.04, WALL_H, iron, 6); b.position.set(0, WALL_H/2, 0.15 + k*0.28); bars.add(b); }
@@ -572,9 +678,10 @@ function buildLevel(carry){
   sky.material.color.setHex(L.sky);
   sky.position.set((exitTile.i+1)*TS - 0.02, WALL_H/2, wx(exitTile.j)); sky.rotation.y = -Math.PI/2; level.add(sky);
   exitLight = new THREE.PointLight(L.skyLight, 8, 12, 1); exitLight.position.set(wx(exitTile.i), 1.8, wx(exitTile.j)); level.add(exitLight);
+  }
 
   slamRing = new THREE.Mesh(new THREE.RingGeometry(0.2, 2.6, 40), new THREE.MeshBasicMaterial({color:0xff5a10, transparent:true, opacity:0, depthWrite:false, side:THREE.DoubleSide}));
-  slamRing.rotation.x = -Math.PI/2; slamRing.position.y = 0.04; level.add(slamRing);
+  slamRing.rotation.x = -Math.PI/2; slamRing.position.y = 0.04; slamRing.userData.skipZone = true; level.add(slamRing);
 
   // the cell door (level 2)
   if (celldoor){
@@ -622,7 +729,16 @@ function buildLevel(carry){
     }
   }
   // the temple always has four wind lords, spread over its deepest rooms (never the boss hall)
-  if (temple){
+  if (ship){
+    warden = spawnMonster('captain', 8, 5); warden.x = wx(8); warden.z = 6*TS; warden.yaw = Math.PI/2;
+    const deckTiles = [];
+    for (let j=2;j<=9;j++) for (let i=14;i<=33;i++) if (grid[j][i] === 4 && Math.abs(i-ladderTop.i) + Math.abs(j-ladderTop.j) > 4) deckTiles.push([i,j]);
+    const pickT = () => deckTiles[Math.floor(rnd()*deckTiles.length)];
+    for (let k=0;k<4;k++) spawnMonster('pirate', ...pickT());
+    for (let k=0;k<2;k++) spawnMonster('zombiepirate', ...pickT());
+    for (let k=0;k<2;k++){ const [i,j] = pickT(); spawnPickup('potion', wx(i), wx(j)); }
+  }
+  if (levelNum >= 2){
     const deep = rooms.filter(r => r.kind === 'room').sort((a,b) => fromStart[b.cx+b.cy*W] - fromStart[a.cx+a.cy*W]).slice(0, 3);
     for (let k=0;k<4;k++){ const r = deep[k % deep.length]; spawnMonster('windlord', ri(r.x, r.x+r.w-1), ri(r.y, r.y+r.h-1)); }
   }
@@ -631,7 +747,7 @@ function buildLevel(carry){
   for (let k=0;k<3 && corr.length;k++){ const [i,j] = corr[Math.floor(rnd()*corr.length)]; spawnMonster('snake', i, j); }
 
   // loot on the floor
-  if (temple) spawnPickup('dagger', wx(startRoom.x)-0.45, wx(startRoom.y+startRoom.h-1)+0.45);
+  if (celldoor) spawnPickup('dagger', wx(startRoom.x)-0.45, wx(startRoom.y+startRoom.h-1)+0.45);
   else spawnPickup('dagger', wx(startRoom.cx)+0.3, wx(startRoom.cy)+0.4);
   let shieldPlaced = false;
   const ordered = rooms.filter(r => r.kind === 'room').sort((a,b) => fromStart[a.cx+a.cy*W] - fromStart[b.cx+b.cy*W]);
@@ -649,11 +765,251 @@ function buildLevel(carry){
   const keep = carry ? {kills:player.kills, time:player.time} : {kills:0, time:0};
   Object.assign(player, {x:wx(startRoom.cx), z:wx(startRoom.cy), yaw:0, pitch:0, hp:100, maxHp:100, stamina:1,
     weapons:['fists'], cur:0, shield:false, blocking:false, potions:0, atkT:-1, cd:0, struck:false, poison:0,
-    hurtT:0, shake:0, bob:0, stepT:0, dead:false, kills:keep.kills, time:keep.time, switchT:0, kx:0, kz:0, airT:0, rockPower:false, rockCd:0});
+    hurtT:0, shake:0, bob:0, stepT:0, dead:false, kills:keep.kills, time:keep.time, switchT:0, kx:0, kz:0, airT:0, rockPower:false, rockCd:0, zone:'below'});
   // face the way out of the cell
-  player.yaw = temple ? -Math.PI/2 : Math.atan2(-(startRoom.cx > W/2 ? -1 : 1), -(startRoom.cy > H/2 ? -1 : 1));
+  player.yaw = celldoor ? -Math.PI/2 : Math.atan2(-(startRoom.cx > W/2 ? -1 : 1), -(startRoom.cy > H/2 ? -1 : 1));
   slotsDirty = true;
   buildViewModel();
+  applyZone();
+}
+
+// ---------- the ship ----------
+function applyZone(){
+  const zn = player.zone || 'below';
+  for (const o of level.children){ if (o.userData.skipZone) continue; o.visible = (o.userData.zone || zoneAt(o.position.x, o.position.z)) === zn; }
+  const deck = levelNum === 3 && zn === 'deck', L = LV(), c = deck ? L.sky : L.fog;
+  scene.fog.color.setHex(c); scene.background.setHex(c); scene.fog.density = deck ? 0.011 : 0.075;
+  sun.intensity = deck ? 2.0 : 0; hemi.intensity = deck ? 1.1 : 0; ambient.intensity = deck ? 0.3 : L.ambientI;
+}
+function buildLadderBelow(x, z){
+  const g = new THREE.Group(); g.position.set(x, 0, z); g.userData.zone = 'below';
+  const wood = M(0x6b4a2b);
+  for (const s of [-1,1]){ const r = box(0.08, WALL_H, 0.08, wood); r.position.set(s*0.3, WALL_H/2, 0); g.add(r); }
+  for (let k=0;k<8;k++){ const r = box(0.6, 0.05, 0.06, wood); r.position.set(0, 0.35 + k*0.38, 0); g.add(r); }
+  const hole = new THREE.Mesh(new THREE.PlaneGeometry(1.3, 1.3), new THREE.MeshBasicMaterial({color:0xcfe4ff})); hole.rotation.x = Math.PI/2; hole.position.y = WALL_H - 0.01; g.add(hole);
+  const shaft = glowSprite(0xcfe4ff, 2.2, 0.5); shaft.position.y = WALL_H - 0.4; g.add(shaft);
+  level.add(g);
+  ladders.push({x, z, tx:wx(ladderTop.i) + 1.4, tz:wx(ladderTop.j), yaw:Math.PI/2, label:'climb up to the deck'});
+}
+function buildDeck(dummy, deckFloors, woodM, band){
+  const DK = new THREE.Group(); DK.userData.zone = 'deck'; level.add(DK);
+  const dfm = new THREE.InstancedMesh(new THREE.PlaneGeometry(TS,TS), M(0xffffff, {map:deckTex, bumpMap:deckTex, bumpScale:2}), deckFloors.length);
+  deckFloors.forEach(([i,j],k) => { dummy.position.set(wx(i), 0, wx(j)); dummy.rotation.set(-Math.PI/2, 0, 0); dummy.updateMatrix(); dfm.setMatrixAt(k, dummy.matrix); });
+  DK.add(dfm);
+  // rails, balusters and hull along every deck edge
+  const segs = [];
+  for (const [i,j] of deckFloors) if (grid[j][i] === 4) for (const [di,dj] of [[1,0],[-1,0],[0,1],[0,-1]]) if (grid[j+dj][i+di] === 0) segs.push([i,j,di,dj]);
+  const railM = M(0x5a3a20), hullM = M(0x3a2414);
+  const rail = new THREE.InstancedMesh(new THREE.BoxGeometry(TS, 0.12, 0.16), railM, segs.length);
+  const bal = new THREE.InstancedMesh(new THREE.BoxGeometry(0.08, 0.95, 0.08), railM, segs.length*3);
+  const hull = new THREE.InstancedMesh(new THREE.BoxGeometry(TS, 2.4, 0.3), hullM, segs.length);
+  segs.forEach(([i,j,di,dj],k) => {
+    const ex = wx(i) + di*TS/2, ez = wx(j) + dj*TS/2, rot = di ? Math.PI/2 : 0;
+    dummy.rotation.set(0, rot, 0);
+    dummy.position.set(ex, 1.0, ez); dummy.updateMatrix(); rail.setMatrixAt(k, dummy.matrix);
+    dummy.position.set(ex + di*0.15, -1.15, ez + dj*0.15); dummy.updateMatrix(); hull.setMatrixAt(k, dummy.matrix);
+    for (let b=0;b<3;b++){ const off = (b-1)*0.66; dummy.position.set(ex + (di ? 0 : off), 0.48, ez + (dj ? 0 : off)); dummy.updateMatrix(); bal.setMatrixAt(k*3+b, dummy.matrix); }
+  });
+  DK.add(rail, bal, hull);
+  // the sea
+  const sea = new THREE.Mesh(new THREE.PlaneGeometry(500, 500), M(0xffffff, {map:waterTex, roughness:0.35, metalness:0.1}));
+  sea.rotation.x = -Math.PI/2; sea.position.set(40, -1.6, 12); DK.add(sea);
+  // masts with sails
+  const sailM = new THREE.MeshStandardMaterial({color:0xe8e0c8, roughness:0.9, side:THREE.DoubleSide}), mastM = M(0x5a3a20);
+  for (const mi of [12, 28]){
+    const mg = new THREE.Group(); mg.position.set(mi*TS, 0, 6*TS);
+    const mast = cyl(0.26, 0.34, 16, mastM, 10); mast.position.y = 8; mg.add(mast);
+    for (const [y, w] of [[5.6, 7], [9.8, 5.6]]){
+      const yard = cyl(0.09, 0.09, w + 0.6, mastM, 6); yard.rotation.x = Math.PI/2; yard.position.y = y + 1.8; mg.add(yard);
+      const sg = new THREE.PlaneGeometry(w, 3.6, 10, 1), pos = sg.attributes.position;
+      for (let v=0; v<pos.count; v++) pos.setZ(v, Math.sin(Math.PI*(pos.getX(v)/w + 0.5))*0.7);
+      sg.computeVertexNormals();
+      const sail = new THREE.Mesh(sg, sailM); sail.rotation.y = Math.PI/2; sail.position.set(0.35, y, 0); mg.add(sail);
+    }
+    const nest = cyl(0.7, 0.6, 0.5, mastM, 12); nest.position.y = 13.6; mg.add(nest);
+    DK.add(mg); props.push({x:mi*TS, z:6*TS, r:0.45});
+  }
+  // cannons along both rails
+  const iron = M(0x1e1e22, {metalness:0.6, roughness:0.45});
+  for (const ci of [16, 23, 31]) for (const side of [-1, 1]){
+    const x = wx(ci), z = side < 0 ? 2*TS + 0.6 : 10*TS - 0.6;
+    const cg = new THREE.Group(); cg.position.set(x, 0, z);
+    const car = box(0.7, 0.35, 0.9, woodM); car.position.y = 0.2; cg.add(car);
+    const barrel = cyl(0.11, 0.15, 1.3, iron, 10); barrel.rotation.x = Math.PI/2*side; barrel.position.set(0, 0.5, side*-0.35); barrel.rotation.x = side < 0 ? -Math.PI/2 : Math.PI/2; barrel.position.z = side < 0 ? -0.4 : 0.4; cg.add(barrel);
+    DK.add(cg); props.push({x, z, r:0.5});
+  }
+  // the ship's wheel at the stern
+  const wg = new THREE.Group(); wg.position.set(wx(6), 0, 6*TS);
+  const post = box(0.2, 1.0, 0.2, woodM); post.position.y = 0.5; wg.add(post);
+  const wheel = new THREE.Mesh(new THREE.TorusGeometry(0.45, 0.04, 6, 20), woodM); wheel.rotation.y = Math.PI/2; wheel.position.set(0.15, 1.1, 0); wg.add(wheel);
+  for (let k=0;k<4;k++){ const sp = box(0.03, 1.1, 0.03, woodM); sp.position.set(0.15, 1.1, 0); sp.rotation.x = k*Math.PI/4; wg.add(sp); }
+  DK.add(wg); props.push({x:wx(6), z:6*TS, r:0.4});
+  // the hatch with the ladder down
+  const hx = wx(ladderTop.i), hz = wx(ladderTop.j);
+  const hole = new THREE.Mesh(new THREE.PlaneGeometry(1.3, 1.3), B(0x0a0705)); hole.rotation.x = -Math.PI/2; hole.position.set(hx, 0.012, hz); DK.add(hole);
+  for (const s of [-1,1]){ const r = box(0.08, 1.0, 0.08, M(0x6b4a2b)); r.position.set(hx + s*0.3, 0.5, hz - 0.55); DK.add(r); }
+  ladders.push({x:hx, z:hz, tx:wx(ladderRoom.cx) + 1.4, tz:wx(ladderRoom.cy), yaw:-Math.PI/2, label:'climb down below deck'});
+  // the chest at the bow
+  const cg = new THREE.Group(); const cx = wx(35), cz = 6*TS; cg.position.set(cx, 0, cz); cg.rotation.y = -Math.PI/2;
+  const goldM = M(0xc9a040, {metalness:0.6, roughness:0.35}), chestW = M(0x5a3418);
+  const base = box(1.0, 0.55, 0.65, chestW); base.position.y = 0.28; cg.add(base);
+  for (const bx of [-0.3, 0.3]){ const b = box(0.06, 0.57, 0.67, goldM); b.position.set(bx, 0.28, 0); cg.add(b); }
+  const lid = new THREE.Group(); lid.position.set(0, 0.56, -0.325); cg.add(lid);
+  const lm = box(1.0, 0.2, 0.65, chestW); lm.position.set(0, 0.1, 0.325); lid.add(lm);
+  const lock = box(0.12, 0.14, 0.04, goldM); lock.position.set(0, 0.02, 0.66); lid.add(lock);
+  const glow = glowSprite(0xffd060, 1.4, 0.3); glow.position.y = 0.6; cg.add(glow);
+  DK.add(cg); props.push({x:cx, z:cz, r:0.55});
+  pickups.push({type:'chest', g:cg, x:cx, z:cz, t:0, lid, glow, static:true});
+  // a rope across the gap in the stern rail; the gangplank and the rowboat beyond it
+  const rope = new THREE.Group(); rope.position.set(5*TS - 0.1, 0, 5*TS);
+  for (const z of [0.1, TS-0.1]){ const pst = box(0.12, 1.1, 0.12, M(0x5a3a20)); pst.position.set(0, 0.55, z); rope.add(pst); }
+  const r1 = cyl(0.03, 0.03, TS, M(0x8a6a3a), 6); r1.rotation.x = Math.PI/2; r1.position.set(0, 0.9, TS/2); rope.add(r1);
+  DK.add(rope); gate.bars = rope;
+  const plank = box(2.0, 0.08, 1.0, woodM); plank.position.set(wx(3), 0.04, wx(5)); DK.add(plank);
+  const boat = new THREE.Group(); boat.position.set(wx(3) - 1.8, -1.35, wx(5));
+  const bh = box(1.5, 0.55, 3.0, M(0x6a4424)); bh.position.y = 0.2; boat.add(bh);
+  const bi = box(1.25, 0.1, 2.7, M(0x3a2414)); bi.position.y = 0.45; boat.add(bi);
+  for (const s of [-1,1]){ const oar = cyl(0.03, 0.03, 2.2, woodM, 5); oar.rotation.z = Math.PI/2 - s*0.3; oar.position.set(s*0.9, 0.55, 0.2); boat.add(oar); }
+  DK.add(boat);
+}
+function climb(l){
+  if (climbing) return;
+  climbing = true; $('fade').style.opacity = 1; S.step();
+  setTimeout(() => {
+    player.x = l.tx; player.z = l.tz; player.kx = player.kz = 0; player.yaw = l.yaw; player.pitch = 0;
+    player.zone = zoneAt(player.x, player.z); applyZone(); flowT = 0;
+    $('fade').style.opacity = 0; climbing = false;
+    if (player.zone === 'deck' && !deckSeen){ deckSeen = true; say('Fresh sea air! The captain waits at the stern.'); setTimeout(() => say('A chest lies at the bow...'), 2200); }
+  }, 280);
+}
+function nearLadder(){ return ladders.find(l => Math.hypot(l.x - player.x, l.z - player.z) < 1.4); }
+function tracer(x0, y0, z0, x1, y1, z1){
+  const l = new THREE.Line(new THREE.BufferGeometry().setFromPoints([new THREE.Vector3(x0,y0,z0), new THREE.Vector3(x1,y1,z1)]), new THREE.LineBasicMaterial({color:0xffe0a0, transparent:true}));
+  l.userData.zone = player.zone; level.add(l); tracers.push({l, t:0.1});
+}
+function updateTracers(dt){
+  for (const tr of tracers.slice()){ tr.t -= dt; tr.l.material.opacity = Math.max(0, tr.t/0.1); if (tr.t <= 0){ level.remove(tr.l); tracers.splice(tracers.indexOf(tr), 1); } }
+}
+// where a shot from (x,z) along (ux,uz) stops: a wall or a mast/cannon/crate
+function shotStop(x, z, ux, uz, max){
+  for (let s=0.4; s<max; s+=0.2){
+    const px = x + ux*s, pz = z + uz*s;
+    if (solid(Math.floor(px/TS), Math.floor(pz/TS)) || props.some(p => Math.hypot(p.x - px, p.z - pz) < p.r)) return s;
+  }
+  return max;
+}
+function shootPlayer(w){
+  const fx = -Math.sin(player.yaw), fz = -Math.cos(player.yaw), dir = new THREE.Vector3(); camera.getWorldDirection(dir);
+  S.gunshot(); player.shake = Math.max(player.shake, 0.12);
+  const mx = camera.position.x + dir.x*0.7, my = camera.position.y + dir.y*0.7 - 0.12, mz = camera.position.z + dir.z*0.7;
+  for (let k=0;k<6;k++) particle(mx, my, mz, dir.x*2 + (Math.random()-.5), dir.y*2 + Math.random()*0.5, dir.z*2 + (Math.random()-.5), 0.12, 0.12, 0xffd070, true, 0);
+  let bd = shotStop(player.x, player.z, fx, fz, w.reach), best = null;
+  for (const m of monsters){
+    if (m.dead || m.zone !== player.zone) continue;
+    const dx = m.x - player.x, dz = m.z - player.z, d = Math.hypot(dx, dz);
+    if (d > bd + m.def.radius) continue;
+    const ang = Math.acos(clamp((dx*fx + dz*fz)/(d||1), -1, 1));
+    if (ang > Math.atan((m.def.radius + 0.15)/Math.max(d, 0.5))) continue;
+    best = m; bd = d;
+  }
+  let ex = player.x + fx*bd, ez = player.z + fz*bd, ey = clamp(EYE + Math.tan(player.pitch)*bd, 0.1, 3);
+  if (best){
+    damageMonster(best, w.dmg*(0.9 + Math.random()*0.2), {bullet:true});
+    ex = best.x; ez = best.z; ey = best.type === 'serpent' ? best.headY : best.def.height*0.6;
+    $('cross').classList.add('hit'); setTimeout(() => $('cross').classList.remove('hit'), 120);
+  } else sparks(ex, ey, ez);
+  tracer(mx, my, mz, ex, ey, ez);
+}
+
+// ---------- the sea monster ----------
+function buildSerpent(){
+  const g = new THREE.Group(), P = {neck:[]};
+  const skin = M(0x2a6a6a, {roughness:0.5}), belly = M(0x8ab890, {roughness:0.6}), eye = B(0xffe040), tooth = M(0xf0ead8);
+  for (let k=0;k<28;k++){ const s = sph(0.55 - k*0.011, k%4 === 0 ? belly : skin, 12, 8); g.add(s); P.neck.push(s); }
+  const head = new THREE.Group(); head.scale.setScalar(1.5); g.add(head); P.head = head;
+  const skull = box(0.6, 0.45, 0.85, skin); head.add(skull);
+  const snout = box(0.48, 0.28, 0.55, skin); snout.position.set(0, -0.05, 0.6); head.add(snout);
+  for (const s of [-1,1]){
+    const e = box(0.1, 0.1, 0.08, eye); e.position.set(s*0.26, 0.12, 0.3); head.add(e);
+    const horn = new THREE.Mesh(new THREE.ConeGeometry(0.08, 0.4, 6), belly); horn.position.set(s*0.2, 0.35, -0.2); horn.rotation.x = -0.6; head.add(horn);
+    for (let k=0;k<3;k++){ const t = new THREE.Mesh(new THREE.ConeGeometry(0.035, 0.12, 4), tooth); t.rotation.x = Math.PI; t.position.set(s*(0.08 + k*0.06), -0.24, 0.75 - k*0.12); head.add(t); }
+  }
+  const jaw = new THREE.Group(); jaw.position.set(0, -0.2, 0.1); head.add(jaw); P.jaw = jaw;
+  const jm = box(0.44, 0.12, 0.95, belly); jm.position.z = 0.42; jaw.add(jm);
+  return {g, P};
+}
+function splash(x, z){
+  for (let k=0;k<30;k++) particle(x + (Math.random()-.5)*1.6, 0.1, z + (Math.random()-.5)*1.6, (Math.random()-.5)*3, 3 + Math.random()*4, (Math.random()-.5)*3, 0.9, 0.25, 0xd8ecff, false, -9);
+  S.splash(x, z);
+}
+function spawnSerpent(){
+  const north = player.z < 6*TS;
+  const bz = north ? 2*TS - 3.6 : 10*TS + 3.6, bx = clamp(player.x + (Math.random()-0.5)*5, 7*TS, 34*TS);
+  const m = spawnMonster('serpent', 20, 5);
+  m.baseX = bx; m.baseZ = bz; m.upX = bx; m.upZ = bz + (north ? 2.6 : -2.6);
+  m.state = 'rise'; m.t = 0; m.strikes = 0; m.zone = 'deck'; m.g.position.set(0, 0, 0); m.g.userData.zone = 'deck';
+  serpent = m; S.seaRoar(); splash(bx, bz);
+  if (!serpentSeen){ serpentSeen = true; say('Something huge rises from the sea!'); }
+}
+function updateSerpent(m, dt){
+  const P = m.P;
+  if (m.flash > 0){ m.flash -= dt; if (m.flash <= 0) m.mats.forEach((mt,k) => mt.emissive.setHex(m.emis[k])); }
+  m.t += dt;
+  const onDeck = player.zone === 'deck' && !player.dead && !won;
+  if ((m.dead || !onDeck) && m.state !== 'sink'){ m.state = 'sink'; m.t = 0; m.from = m.head; if (slamRing.material.opacity) slamRing.material.opacity = 0; }
+  const tt = performance.now()*0.001;
+  const up = {x:m.upX + Math.sin(tt*1.3)*0.4, y:6.2 + Math.sin(tt*0.9)*0.3, z:m.upZ};
+  let h;
+  if (m.state === 'rise'){
+    const k = ease(Math.min(1, m.t/1.6)); h = {x:lerp(m.baseX, up.x, k), y:lerp(-2.5, up.y, k), z:lerp(m.baseZ, up.z, k)};
+    if (m.t >= 1.6){ m.state = 'aim'; m.t = 0; }
+  } else if (m.state === 'aim'){
+    h = up;
+    if (m.t < 1.1){ m.tgtX = player.x; m.tgtZ = player.z; }
+    else { slamRing.position.set(m.tgtX, 0.04, m.tgtZ); slamRing.material.opacity = 0.2 + (m.t - 1.1)*1.5; }
+    if (m.t >= 1.45){ m.state = 'strike'; m.t = 0; m.from = h; S.heavySwing(m.x, m.z); }
+  } else if (m.state === 'strike'){
+    const k = Math.min(1, m.t/0.22), kk = k*k;
+    h = {x:lerp(m.from.x, m.tgtX, kk), y:lerp(m.from.y, 0.9, kk), z:lerp(m.from.z, m.tgtZ, kk)};
+    if (k >= 1){
+      m.state = 'down'; m.t = 0; slamRing.material.opacity = 0; S.boom(m.tgtX, m.tgtZ);
+      for (let k2=0;k2<16;k2++) puff(m.tgtX, 0.3, m.tgtZ, 0x8a6a40);
+      const pd = Math.hypot(player.x - m.tgtX, player.z - m.tgtZ);
+      if (pd < 3) player.shake = Math.max(player.shake, 0.5);
+      if (pd < 1.5){
+        hurtPlayer(m.def.dmg, {x:m.baseX, z:m.baseZ});
+        const l = Math.hypot(player.x - m.baseX, player.z - m.baseZ) || 1; knockPlayer((player.x - m.baseX)/l*8, (player.z - m.baseZ)/l*8, true);
+      }
+    }
+  } else if (m.state === 'down'){
+    h = {x:m.tgtX, y:0.9 + Math.sin(m.t*6)*0.05, z:m.tgtZ};
+    if (m.t >= 1.5){ m.state = 'retract'; m.t = 0; m.from = h; }
+  } else if (m.state === 'retract'){
+    const k = ease(Math.min(1, m.t/0.8)); h = {x:lerp(m.from.x, up.x, k), y:lerp(m.from.y, up.y, k), z:lerp(m.from.z, up.z, k)};
+    if (m.t >= 0.8){ m.strikes++; m.t = 0; m.from = h; m.state = m.strikes >= 3 ? 'sink' : 'aim'; }
+  } else {
+    const f = m.from || up, k = ease(Math.min(1, m.t/1.5));
+    h = {x:lerp(f.x, m.baseX, k), y:lerp(f.y, -3, k), z:lerp(f.z, m.baseZ, k)};
+    if (m.t >= 1.5 && !m.gone){
+      level.remove(m.g); level.remove(m.bar); m.gone = true; serpent = null; seaT = m.dead ? 40 : 14 + Math.random()*10;
+      if (onDeck) splash(m.baseX, m.baseZ);
+    }
+  }
+  m.head = h; m.x = h.x; m.z = h.z; m.headY = h.y; m.y = 0;
+  // the neck curves out of the water up to the head
+  const N = P.neck.length, cx = m.baseX - (h.x - m.baseX)*0.3, cy = Math.max(h.y, 1) + 3.0, cz = m.baseZ - (h.z - m.baseZ)*0.6;
+  P.neck.forEach((s, k) => {
+    const t = (k + 1)/(N + 1), a = (1-t)*(1-t), b = 2*(1-t)*t, c = t*t;
+    s.position.set(a*m.baseX + b*cx + c*h.x, a*-1.8 + b*cy + c*(h.y - 0.2), a*m.baseZ + b*cz + c*h.z);
+    s.visible = s.position.y > -1.7;
+  });
+  P.head.position.set(h.x, h.y, h.z);
+  if (m.state === 'strike' || m.state === 'down') P.head.lookAt(m.tgtX + (m.tgtX - m.baseX), 0.6, m.tgtZ + (m.tgtZ - m.baseZ));
+  else P.head.lookAt(player.x, 1.4, player.z);
+  P.jaw.rotation.x = m.state === 'aim' ? Math.min(0.6, m.t*0.6) : m.state === 'strike' ? 0.7 : 0.1;
+  const showBar = m.hp < m.def.hp && !m.dead && player.zone === 'deck';
+  m.bar.visible = showBar;
+  if (showBar){ m.bar.position.set(h.x, h.y + 0.9, h.z); m.bar.quaternion.copy(camera.quaternion); m.barFg.scale.x = Math.max(0.001, m.hp/m.def.hp); }
 }
 
 // ---------- monsters ----------
@@ -832,15 +1188,77 @@ function buildWarden(){
   return {g, P};
 }
 
+function tricorne(s, trim){
+  const g = new THREE.Group(), felt = M(0x1a1410, {roughness:0.9});
+  g.add(cyl(0.27*s, 0.27*s, 0.045*s, felt, 3));
+  if (trim){ const t = cyl(0.29*s, 0.29*s, 0.02*s, M(0xc9a040, {metalness:0.6, roughness:0.35}), 3); t.position.y = -0.02*s; g.add(t); }
+  const crown = cyl(0.13*s, 0.15*s, 0.16*s, felt, 10); crown.position.y = 0.09*s; g.add(crown);
+  return g;
+}
+function buildPirate(zombie){
+  const g = new THREE.Group(), P = {};
+  const skin = M(zombie ? 0x6f8f5a : 0xc8946e), shirt = M(zombie ? 0x8a8270 : 0xe8e0d0), vest = M(zombie ? 0x3a2a20 : 0x7a1a1a), pants = M(zombie ? 0x2a2a30 : 0x2a3450), boot = M(0x1a1410), sash = M(0xa02020);
+  for (const s of [-1,1]){ const leg = limb(0.9, 0.15, pants); leg.position.set(s*0.12, 0.92, 0); g.add(leg); P[s<0?'legL':'legR'] = leg; const b = box(0.17, 0.28, 0.26, boot); b.position.set(0, -0.78, 0.03); leg.add(b); }
+  const torso = new THREE.Group(); torso.position.y = 0.92; g.add(torso); P.torso = torso;
+  const body = box(0.46, 0.62, 0.26, shirt); body.position.y = 0.33; torso.add(body);
+  for (const s of [-1,1]){ const v = box(0.15, 0.5, 0.02, vest); v.position.set(s*0.15, 0.36, 0.135); torso.add(v); }
+  const sa = box(0.48, 0.08, 0.28, sash); sa.position.y = 0.06; torso.add(sa);
+  const head = new THREE.Group(); head.position.y = 0.68; torso.add(head); P.head = head;
+  const hm = box(0.28, 0.3, 0.28, skin); hm.position.y = 0.15; head.add(hm);
+  if (zombie){
+    for (const s of [-1,1]){ const e = box(0.06, 0.04, 0.02, B(0xd8ff40)); e.position.set(s*0.07, 0.19, 0.141); head.add(e); }
+    const mo = box(0.14, 0.04, 0.02, B(0x200a08)); mo.position.set(0, 0.07, 0.141); head.add(mo);
+  } else {
+    const e = box(0.05, 0.04, 0.02, B(0x101010)); e.position.set(0.07, 0.19, 0.141); head.add(e);
+    if (Math.random() < 0.5){ const patch = box(0.09, 0.07, 0.02, B(0x050505)); patch.position.set(-0.07, 0.19, 0.142); head.add(patch); const strap = box(0.29, 0.02, 0.29, B(0x050505)); strap.position.y = 0.22; head.add(strap); }
+    else { const e2 = e.clone(); e2.position.x = -0.07; head.add(e2); }
+    const beard = box(0.24, 0.12, 0.06, M(0x3a2414)); beard.position.set(0, 0.03, 0.14); head.add(beard);
+  }
+  const hat = tricorne(1); hat.position.y = 0.32; hat.rotation.z = (Math.random()-0.5)*0.15; head.add(hat);
+  for (const s of [-1,1]){ const arm = limb(0.64, 0.11, shirt); arm.position.set(s*0.29, 0.58, 0); torso.add(arm); P[s<0?'armL':'armR'] = arm; const h = box(0.1, 0.1, 0.1, skin); h.position.y = -0.66; arm.add(h); }
+  const w = makeWeaponMesh(zombie ? 'dagger' : 'sword'); w.position.y = -0.66; w.rotation.x = Math.PI/2; P.armR.add(w); P.weapon = w;
+  return {g, P};
+}
+function buildCaptain(){
+  const g = new THREE.Group(), P = {};
+  const inner = new THREE.Group(); inner.scale.setScalar(1.25); g.add(inner);
+  const skin = M(0xc8946e), coat = M(0x1a2a5a, {roughness:0.7}), gold = M(0xc9a040, {metalness:0.6, roughness:0.35}), shirt = M(0xe8e0d0), pants = M(0x2a2420), boot = M(0x120c08);
+  for (const s of [-1,1]){ const leg = limb(0.9, 0.17, pants); leg.position.set(s*0.13, 0.92, 0); inner.add(leg); P[s<0?'legL':'legR'] = leg; const b = box(0.19, 0.42, 0.28, boot); b.position.set(0, -0.7, 0.03); leg.add(b); }
+  const torso = new THREE.Group(); torso.position.y = 0.92; inner.add(torso); P.torso = torso;
+  const body = box(0.5, 0.64, 0.3, coat); body.position.y = 0.33; torso.add(body);
+  const front = box(0.16, 0.5, 0.02, shirt); front.position.set(0, 0.38, 0.155); torso.add(front);
+  for (const s of [-1,1]) for (let k=0;k<3;k++){ const b = box(0.035, 0.035, 0.02, gold); b.position.set(s*0.12, 0.2 + k*0.14, 0.16); torso.add(b); }
+  const belt = box(0.52, 0.07, 0.32, B(0x101010)); belt.position.y = 0.06; torso.add(belt);
+  const buckle = box(0.08, 0.07, 0.02, gold); buckle.position.set(0, 0.06, 0.17); torso.add(buckle);
+  const skirt = box(0.54, 0.5, 0.32, coat); skirt.position.y = -0.22; torso.add(skirt); P.skirt = skirt;
+  for (const s of [-1,1]){ const ep = box(0.18, 0.06, 0.24, gold); ep.position.set(s*0.3, 0.66, 0); torso.add(ep); }
+  const head = new THREE.Group(); head.position.y = 0.68; torso.add(head); P.head = head;
+  const hm = box(0.28, 0.3, 0.28, skin); hm.position.y = 0.15; head.add(hm);
+  for (const s of [-1,1]){ const e = box(0.05, 0.04, 0.02, B(0x101010)); e.position.set(s*0.07, 0.19, 0.141); head.add(e); }
+  const beard = box(0.28, 0.18, 0.08, M(0x0a0a0a)); beard.position.set(0, 0.02, 0.14); head.add(beard);
+  const must = box(0.2, 0.04, 0.04, M(0x0a0a0a)); must.position.set(0, 0.1, 0.16); head.add(must);
+  const hat = tricorne(1.35, true); hat.position.y = 0.33; head.add(hat);
+  const feather = box(0.03, 0.34, 0.1, M(0xc02020)); feather.position.set(0.2, 0.5, -0.05); feather.rotation.z = -0.6; head.add(feather);
+  for (const s of [-1,1]){ const arm = limb(0.66, 0.13, coat); arm.position.set(s*0.33, 0.58, 0); torso.add(arm); P[s<0?'armL':'armR'] = arm; const cuff = box(0.15, 0.08, 0.15, gold); cuff.position.y = -0.58; arm.add(cuff); const h = box(0.11, 0.11, 0.11, skin); h.position.y = -0.68; arm.add(h); }
+  const sw = makeWeaponMesh('sword'); sw.position.y = -0.68; sw.rotation.x = Math.PI/2; P.armR.add(sw); P.sword = sw;
+  const pi = makeWeaponMesh('pistol'); pi.position.y = -0.66; pi.rotation.x = Math.PI; P.armL.add(pi); P.pistol = pi;
+  const glint = glowSprite(0xff3020, 0.3); glint.position.y = 0.4; glint.visible = false; pi.add(glint); P.glint = glint;
+  return {g, P};
+}
+
 const MON = {
   skeleton:{hp:36, speed:2.5, radius:0.35, dmg:10, range:1.9, windup:0.5, recover:0.75, sight:13, height:1.95, build:buildSkeleton, drops:[['sword',0.5],['potion',0.12]], bones:true},
   zombie:  {hp:50, speed:1.5, radius:0.4,  dmg:14, range:2.5, windup:0.7, recover:0.95, sight:11, height:2.0, build:buildZombie, drops:[['spear',0.45],['shield',0.3],['potion',0.15]], shield:true},
   spider:  {hp:16, speed:4.0, radius:0.42, dmg:7,  range:1.4, windup:0.35, recover:0.7, sight:12, height:0.8, build:buildSpider, drops:[['potion',0.12]]},
   snake:   {hp:14, speed:2.1, radius:0.3,  dmg:6,  range:1.7, windup:0.3, recover:0.9,  sight:7,  height:0.6, build:buildSnake, drops:[['potion',0.1]], poison:true},
-  warden:  {hp:280, speed:2.2, radius:0.7, dmg:20, range:2.9, windup:0.65, recover:0.85, sight:40, height:3.0, build:buildWarden, drops:[], boss:true},
+  warden:  {hp:280, speed:2.2, radius:0.7, dmg:17, range:2.9, windup:0.65, recover:0.85, sight:40, height:3.0, build:buildWarden, drops:[], boss:true},
   guard:   {hp:30, speed:2.3, radius:0.35, dmg:8, range:1.9, windup:0.75, recover:1.2, sight:13, height:1.95, build:() => buildSkeleton({armor:true, weapon:'club'}), drops:[['club',0.5]], bones:true, armor:0.5},
   mummy:   {hp:60, speed:1.9, radius:0.38, dmg:14, kb:0.35, range:1.8, windup:0.6, recover:0.9, sight:12, height:1.95, build:buildMummy, drops:[['potion',0.18]]},
   windlord:{hp:50, speed:2.2, radius:0.45, dmg:16, range:3.8, windup:0.8, recover:0.9, sight:15, height:2.1, build:buildWindlord, drops:[['potion',0.2]], bones:true},
+  pirate:  {hp:40, speed:3.0, radius:0.35, dmg:12, range:2.0, windup:0.45, recover:0.7, sight:14, height:2.0, build:() => buildPirate(false), drops:[['sword',0.35],['potion',0.15]]},
+  zombiepirate:{hp:45, speed:1.7, radius:0.38, dmg:11, range:1.7, windup:0.6, recover:0.9, sight:11, height:2.0, build:() => buildPirate(true), drops:[['dagger',0.4],['potion',0.12]]},
+  captain: {hp:260, speed:2.6, radius:0.6, dmg:18, shotDmg:22, range:2.6, windup:0.55, recover:0.8, sight:40, height:2.6, build:buildCaptain, drops:[], boss:true},
+  serpent: {hp:70, speed:0, radius:0.7, dmg:18, range:0, windup:0, recover:0, sight:0, height:9, build:buildSerpent, drops:[], noCollide:true},
   lizard:  {hp:300, speed:2.5, radius:0.7, dmg:20, range:2.9, windup:0.6, recover:0.8, sight:40, height:2.9, build:buildLizard, drops:[], boss:true, summon:'mummy'},
 };
 
@@ -854,10 +1272,11 @@ function spawnMonster(type, i, j){
   const bar = new THREE.Group();
   const bg = new THREE.Mesh(barGeoBg, new THREE.MeshBasicMaterial({color:0x000000, transparent:true, opacity:0.6}));
   const fg = new THREE.Mesh(barGeoFg, new THREE.MeshBasicMaterial({color:0xd03020})); fg.position.set(-0.38, 0, 0.001);
-  bar.add(bg, fg); bar.visible = false; level.add(bar);
+  bar.add(bg, fg); bar.visible = false; bar.userData.skipZone = true; level.add(bar);
   const m = {type, def, g, P, x, z, y:0, yaw:Math.random()*6.28, hp:def.hp, state:'idle', t:0, cd:0, homeX:x, homeZ:z, tx:x, tz:z,
     wanderT:Math.random()*3, lost:0, flash:0, kx:0, kz:0, dead:false, deadT:0, burn:0, phase:Math.random()*6, move:0,
-    mats, emis:mats.map(mt => mt.emissive.getHex()), idleSnd:3+Math.random()*8, bar, barFg:fg, kind:'melee', windupDur:def.windup, recoverDur:def.recover};
+    mats, emis:mats.map(mt => mt.emissive.getHex()), idleSnd:3+Math.random()*8, bar, barFg:fg, kind:'melee', windupDur:def.windup, recoverDur:def.recover, zone:zoneAt(x, z)};
+  g.userData.zone = m.zone;
   monsters.push(m); return m;
 }
 
@@ -887,6 +1306,10 @@ function startAttack(m, dist){
   m.state = 'windup'; m.t = 0;
   const enr = m.enraged ? 0.75 : 1;
   if (m.type === 'spider'){ m.kind = dist > 1.6 ? 'pounce' : 'melee'; m.windupDur = m.kind === 'pounce' ? 0.4 : 0.3; }
+  else if (m.type === 'captain'){
+    m.kind = dist > 3.2 ? 'shoot' : 'melee'; m.windupDur = (m.kind === 'shoot' ? 0.95 : 0.55) * enr;
+    m.aimX = player.x; m.aimZ = player.z;
+  }
   else if (m.def.boss){
     m.kind = dist > 3.1 || Math.random() < 0.35 ? 'slam' : 'melee';
     m.windupDur = (m.kind === 'slam' ? 1.05 : 0.65) * enr;
@@ -901,6 +1324,21 @@ function strike(m, dist, faceYaw){
     m.state = 'pounce'; m.t = 0; m.hitOnce = false;
     const dx = player.x - m.x, dz = player.z - m.z, l = Math.hypot(dx, dz) || 1;
     m.pvx = dx/l*7.5; m.pvz = dz/l*7.5; S.chitter(m.x, m.z); return;
+  }
+  if (m.kind === 'shoot'){
+    m.cd = (m.enraged ? 1.4 : 2.0) + Math.random()*1.2;
+    const mz = m.P.pistol.localToWorld(new THREE.Vector3(0, 0.38, 0));
+    const ax = m.aimX - m.x, az = m.aimZ - m.z, al = Math.hypot(ax, az) || 1, ux = ax/al, uz = az/al;
+    const wallD = shotStop(m.x, m.z, ux, uz, 30);
+    const px = player.x - m.x, pz = player.z - m.z, along = px*ux + pz*uz, perp = Math.abs(px*uz - pz*ux);
+    let ex = m.x + ux*wallD, ez = m.z + uz*wallD;
+    S.gunshot(m.x, m.z);
+    for (let k=0;k<8;k++) particle(mz.x, mz.y, mz.z, ux*3 + (Math.random()-.5), Math.random(), uz*3 + (Math.random()-.5), 0.15, 0.14, 0xffd070, true, 0);
+    for (let k=0;k<5;k++) puff(mz.x, mz.y, mz.z, 0x9a9a9a);
+    if (along > 0 && along < wallD && perp < 0.55 && !player.dead){ hurtPlayer(d.shotDmg, m); ex = player.x; ez = player.z; }
+    else sparks(ex, 1.4, ez);
+    tracer(mz.x, mz.y, mz.z, ex, 1.4, ez);
+    return;
   }
   if (m.kind === 'rock'){ launchRock(m); m.cd = 2.2 + Math.random()*1.5; return; }
   if (m.kind === 'spin'){
@@ -917,10 +1355,11 @@ function strike(m, dist, faceYaw){
   }
   S.heavySwing(m.x, m.z);
   if (dist <= d.range + 0.35 && Math.abs(angDiff(m.yaw, faceYaw)) < 0.9 && los(m.x, m.z, player.x, player.z))
-    hurtPlayer(d.dmg, m, {poison:d.poison, fire:!!d.boss});
+    hurtPlayer(d.dmg, m, {poison:d.poison, fire:!!d.boss && m.type !== 'captain'});
 }
 
 function updateMonster(m, dt){
+  if (m.type === 'serpent'){ updateSerpent(m, dt); return; }
   const d = m.def;
   if (m.dead){ updateDead(m, dt); return; }
   if (m.flash > 0){ m.flash -= dt; if (m.flash <= 0) m.mats.forEach((mt,k) => mt.emissive.setHex(m.emis[k])); }
@@ -964,7 +1403,7 @@ function updateMonster(m, dt){
       }
       wantYaw = see ? faceYaw : (mvx || mvz ? Math.atan2(mvx, mvz) : null);
     } else if (m.state === 'chase'){
-      const reach = m.def.boss ? 4.2 : m.type === 'spider' ? 3.6 : d.range*0.85;
+      const reach = m.type === 'captain' ? 13 : m.def.boss ? 4.2 : m.type === 'spider' ? 3.6 : d.range*0.85;
       if (see && dist <= reach && m.cd <= 0 && !player.dead){ startAttack(m, dist); }
       else if (dist > d.range*0.55 || !see){
         let dir = null;
@@ -974,6 +1413,7 @@ function updateMonster(m, dt){
       wantYaw = see && dist < 5 ? faceYaw : (mvx || mvz ? Math.atan2(mvx, mvz) : null);
     } else if (m.state === 'windup'){
       m.t += dt; wantYaw = faceYaw; turn = d.boss ? 2.5 : 5;
+      if (m.kind === 'shoot' && m.t < m.windupDur - 0.3){ m.aimX = player.x; m.aimZ = player.z; }
       if (m.kind === 'slam'){ slamRing.position.x = m.slamX; slamRing.position.z = m.slamZ; slamRing.material.opacity = 0.15 + 0.45*(m.t/m.windupDur); }
       if (m.t >= m.windupDur) strike(m, dist, faceYaw);
     } else if (m.state === 'recover'){
@@ -1013,9 +1453,11 @@ function updateMonster(m, dt){
     if (!m.enraged && m.hp < d.hp*0.5){ m.enraged = true; S.roar(m.x, m.z); S.hiss(m.x, m.z); say('The Lizard Warlord flies into a rage!'); }
   }
   // warden phase two
-  if (m.type === 'warden' && !m.enraged && m.hp < d.hp*0.5){
-    m.enraged = true; S.roar(m.x, m.z); say('The Warden bellows for his guards!');
-    for (const [i,j] of [[bossRoom.x, bossRoom.y],[bossRoom.x, bossRoom.y+bossRoom.h-1]]){ const s = spawnMonster('skeleton', i, j); alertMonster(s); }
+  if ((m.type === 'warden' || m.type === 'captain') && !m.enraged && m.hp < d.hp*0.5){
+    m.enraged = true;
+    if (m.type === 'warden'){ S.roar(m.x, m.z); say('The Warden bellows for his guards!'); }
+    else { S.shout(m.x, m.z); say('The captain roars: "All hands on deck!"'); }
+    for (const [i,j] of [[bossRoom.x, bossRoom.y],[bossRoom.x, bossRoom.y+bossRoom.h-1]]){ const s = spawnMonster(m.type === 'warden' ? 'skeleton' : 'pirate', i, j); alertMonster(s); }
   }
   m.kx *= Math.exp(-9*dt); m.kz *= Math.exp(-9*dt);
   moveEntity(m, (mvx + m.kx)*dt, (mvz + m.kz)*dt, d.radius);
@@ -1026,7 +1468,7 @@ function updateMonster(m, dt){
   m.g.position.set(m.x, m.y, m.z); m.g.rotation.y = m.yaw;
   ANIM[m.type](m, dt);
   // health bar
-  const showBar = !d.boss && m.hp < d.hp && dist < 14;
+  const showBar = !d.boss && m.hp < d.hp && dist < 14 && m.zone === player.zone;
   m.bar.visible = showBar;
   if (showBar){ m.bar.position.set(m.x, d.height + 0.25 + m.y, m.z); m.bar.quaternion.copy(camera.quaternion); m.barFg.scale.x = Math.max(0.001, m.hp/d.hp); }
 }
@@ -1038,6 +1480,25 @@ function atkPose(m){ // -> {w: windup 0..1, s: strike 0..1 (1 right after the hi
 }
 const ANIM = {
   guard(m){ ANIM.skeleton(m); },
+  pirate(m){ ANIM.skeleton(m); },
+  zombiepirate(m){
+    const P = m.P, sw = Math.sin(m.phase)*0.45*m.move, a = atkPose(m);
+    P.legL.rotation.x = sw; P.legR.rotation.x = -sw;
+    P.armL.rotation.x = -1.3 + Math.sin(m.phase*0.7)*0.08;
+    P.armR.rotation.x = lerp(lerp(-1.2, -2.4, a.w), -1.0, a.s) + a.s*0.3;
+    P.torso.rotation.z = Math.sin(m.phase*0.5)*0.08; P.head.rotation.z = 0.2 + Math.sin(m.phase*0.3)*0.1; P.torso.rotation.x = a.s*0.25;
+  },
+  captain(m, dt){
+    const P = m.P, sw = Math.sin(m.phase)*0.5*m.move, a = atkPose(m), shoot = m.kind === 'shoot';
+    P.legL.rotation.x = sw; P.legR.rotation.x = -sw;
+    const aiming = shoot && (m.state === 'windup' || (m.state === 'recover' && m.t < 0.35));
+    P.armL.rotation.x = aiming ? lerp(P.armL.rotation.x, -1.55, Math.min(1, dt*10)) : -sw*0.5;
+    if (shoot){ P.armR.rotation.x = -0.4 + sw*0.3; P.armR.rotation.z = 0; P.torso.rotation.y = aiming ? -0.3 : 0; }
+    else { P.armR.rotation.x = lerp(lerp(-0.45 + sw*0.3, -2.5, a.w), -0.4, a.s) - a.s*0.3; P.armR.rotation.z = a.w*0.4; P.torso.rotation.y = a.w*0.4 - a.s*0.5; }
+    P.skirt.rotation.x = -m.move*0.15;
+    P.glint.visible = shoot && m.state === 'windup' && m.t > m.windupDur - 0.45;
+    if (P.glint.visible) P.glint.scale.setScalar(0.25 + Math.random()*0.15);
+  },
   lizard(m, dt){
     ANIM.warden(m, dt);
     const t = performance.now()*0.001, a = atkPose(m);
@@ -1151,7 +1612,7 @@ function damageMonster(m, dmg, o={}){
     m.kx += kx/kl*kb; m.kz += kz/kl*kb;
     const hy = d.height*0.6;
     if (d.bones) for (let k=0;k<6;k++) puff(m.x, hy, m.z, 0xe8e0c8);
-    else if (!d.boss) for (let k=0;k<8;k++) puff(m.x, hy, m.z, m.type === 'zombie' ? 0x3a5020 : m.type === 'spider' ? 0x6a8a20 : m.type === 'mummy' ? 0xc8b890 : 0x7a1010);
+    else if (!d.boss) for (let k=0;k<8;k++) puff(m.x, hy, m.z, m.type === 'zombie' ? 0x3a5020 : m.type === 'spider' ? 0x6a8a20 : m.type === 'mummy' ? 0xc8b890 : m.type === 'zombiepirate' ? 0x3a5020 : m.type === 'serpent' ? 0x2a6a6a : 0x7a1010);
     else sparks(m.x, hy, m.z);
     if (!blocked && !d.boss && m.state === 'windup' && m.type !== 'zombie' && dmg >= 12 && !(m.staggerCd > 0)){ m.state = 'stagger'; m.t = 0; m.staggerCd = 1.6; }
     alertMonster(m);
@@ -1175,12 +1636,18 @@ function killMonster(m){
     say('You took the wind lord\'s power! Press R to throw an exploding rock.');
   }
   if (m.def.bones){ shatter(m); S.hitBone(m.x, m.z); S.rattle(m.x, m.z); }
+  if (m.type === 'serpent'){ say('The sea monster sinks beneath the waves!'); S.seaRoar(); }
   if (m.def.boss){
     S.roar(m.x, m.z); slamRing.material.opacity = 0;
-    m.P.key.visible = false; m.P.light.intensity = 0;
-    spawnPickup('key', m.x + Math.sin(m.yaw)*0.8, m.z + Math.cos(m.yaw)*0.8);
-    spawnPickup('flamesword', m.x - Math.cos(m.yaw)*0.9, m.z + Math.sin(m.yaw)*0.9);
-    say(m.type === 'warden' ? 'The Warden falls. His keys hit the stone floor.' : 'The Lizard Warlord falls. A golden key slides from his belt.');
+    if (m.P.key) m.P.key.visible = false; if (m.P.light) m.P.light.intensity = 0;
+    if (m.type === 'captain'){
+      if (!player.weapons.includes('pistol')) spawnPickup('pistol', m.x - Math.cos(m.yaw)*0.9, m.z + Math.sin(m.yaw)*0.9);
+      say('The captain falls! The way to the rowboat at the stern is free.'); openGate();
+    } else {
+      spawnPickup('key', m.x + Math.sin(m.yaw)*0.8, m.z + Math.cos(m.yaw)*0.8);
+      spawnPickup('flamesword', m.x - Math.cos(m.yaw)*0.9, m.z + Math.sin(m.yaw)*0.9);
+      say(m.type === 'warden' ? 'The Warden falls. His keys hit the stone floor.' : 'The Lizard Warlord falls. A golden key slides from his belt.');
+    }
     $('boss').style.display = 'none';
   }
 }
@@ -1234,7 +1701,7 @@ function moveEntity(e, dx, dz, r){
   for (let s=0;s<n;s++){ e.x += dx/n; resolve(e, r); e.z += dz/n; resolve(e, r); }
 }
 function separate(){
-  const live = monsters.filter(m => !m.dead);
+  const live = monsters.filter(m => !m.dead && !m.def.noCollide);
   for (let a=0;a<live.length;a++){
     const A = live[a];
     for (let b=a+1;b<live.length;b++){
@@ -1331,11 +1798,11 @@ function explodeRock(p){
   }
   if (d < 2.2) hurtPlayer(MON.windlord.dmg*(1 - d/2.2*0.6), {x:p.x, z:p.z}, {fire:true});
 }
-function knockPlayer(vx, vz){
+function knockPlayer(vx, vz, quiet){
   if (player.dead) return;
   player.kx = vx; player.kz = vz; player.airT = 0.5; player.shake = Math.max(player.shake, 0.35);
   S.wind(player.x, player.z);
-  if (!player.knockedOnce){ player.knockedOnce = true; say('The whirlwind hurls you back!'); }
+  if (!quiet && !player.knockedOnce){ player.knockedOnce = true; say('The whirlwind hurls you back!'); }
 }
 
 // ---------- pickups ----------
@@ -1361,8 +1828,17 @@ function takePickup(p){
     if (player.shield){ say('You already carry a shield.'); return; }
     player.shield = true; S.pickup(); say('Shield. Hold right mouse (or F) to block.'); removePickup(p); buildViewModel(); slotsDirty = true; return;
   }
+  if (p.type === 'chest'){
+    pickups.splice(pickups.indexOf(p), 1); p.lid.rotation.x = -1.9; p.glow.visible = false; S.pickup();
+    if (player.weapons.includes('pistol')){ say('The chest is empty.'); return; }
+    say('Inside the chest: a loaded pistol! Click to shoot; it reloads slowly.'); giveWeapon('pistol', true); return;
+  }
   if (player.weapons.includes(p.type)){ say(`You already have a ${WEAPONS[p.type].name.toLowerCase()}.`); return; }
   removePickup(p);
+  giveWeapon(p.type);
+}
+function giveWeapon(type, fromChest){
+  const p = {type};
   if (player.weapons.length < 4){ player.weapons.push(p.type); player.cur = player.weapons.length - 1; }
   else {
     let idx = player.cur;
@@ -1370,12 +1846,12 @@ function takePickup(p){
     spawnPickup(player.weapons[idx], player.x, player.z);
     player.weapons[idx] = p.type; player.cur = idx;
   }
-  S.pickup(); say(`You take the ${WEAPONS[p.type].name.toLowerCase()}.`);
+  S.pickup(); if (!fromChest) say(`You take the ${WEAPONS[p.type].name.toLowerCase()}.`);
   player.atkT = -1; player.switchT = 0.25; slotsDirty = true; buildViewModel();
 }
 function updatePickups(dt){
   for (const p of pickups.slice()){
-    p.t += dt; p.holder.position.y = Math.sin(p.t*2)*0.05 + 0.05; p.holder.rotation.y += dt*0.8;
+    p.t += dt; if (!p.static){ p.holder.position.y = Math.sin(p.t*2)*0.05 + 0.05; p.holder.rotation.y += dt*0.8; }
     const d = Math.hypot(p.x - player.x, p.z - player.z);
     if (d < 0.9 && !player.dead){
       if (p.type === 'potion' && player.potions < 5){ player.potions++; S.pickup(); say('Healing potion. Press Q to drink.'); removePickup(p); slotsDirty = true; }
@@ -1384,14 +1860,14 @@ function updatePickups(dt){
     }
   }
 }
-function openGate(){ say(levelNum === 1 ? 'You turn the Warden\'s key. The gate grinds open!' : 'The golden key turns. Sunlight floods the passage!'); gate.t = 0; S.gate(); }
+function openGate(){ if (levelNum < 3) say(levelNum === 1 ? 'You turn the Warden\'s key. The gate grinds open!' : 'The golden key turns. Sunlight floods the passage!'); gate.t = 0; levelNum === 3 ? S.splash(player.x, player.z) : S.gate(); }
 
 // ---------- first-person view model ----------
 let vmWeapon = null, vmShield = null;
 function buildViewModel(){
   viewRoot.clear();
   const type = player.weapons ? player.weapons[player.cur] : 'fists';
-  vmWeapon = new THREE.Group(); const m = makeWeaponMesh(type); m.scale.setScalar(type === 'spear' ? 0.9 : 0.8); vmWeapon.add(m); viewRoot.add(vmWeapon);
+  vmWeapon = new THREE.Group(); const m = makeWeaponMesh(type); m.scale.setScalar(type === 'spear' ? 0.9 : type === 'pistol' ? 1.1 : 0.8); vmWeapon.add(m); viewRoot.add(vmWeapon);
   if (type === 'flamesword') vmWeapon.userData.flame = m;
   vmShield = null;
   if (player.shield){ vmShield = makeWeaponMesh('shield'); vmShield.scale.setScalar(0.9); viewRoot.add(vmShield); }
@@ -1400,6 +1876,7 @@ const POSES = {
   swing: {rest:[0.34,-0.42,-0.6,-0.45,0,0.25], keys:[[0,'rest'],[0.22,[0.5,-0.25,-0.5,-0.1,-0.3,-0.7]],[0.42,[-0.2,-0.5,-0.7,-1.3,0.4,1.5]],[1,'rest']]},
   stab:  {rest:[0.3,-0.36,-0.5,-1.25,0,0.1], keys:[[0,'rest'],[0.2,[0.32,-0.33,-0.38,-1.3,0,0.1]],[0.4,[0.18,-0.28,-0.9,-1.45,0,0]],[1,'rest']]},
   thrust:{rest:[0.3,-0.38,-0.3,-1.42,0,0.05], keys:[[0,'rest'],[0.2,[0.32,-0.36,-0.12,-1.45,0,0.05]],[0.4,[0.18,-0.3,-0.85,-1.52,0,0]],[1,'rest']]},
+  shoot: {rest:[0.24,-0.27,-0.45,-Math.PI/2,0,0], keys:[[0,'rest'],[0.05,[0.25,-0.21,-0.36,-Math.PI/2+0.6,0,0]],[0.3,'rest'],[1,'rest']]},
   punch: {rest:[0.26,-0.3,-0.5,0,0,0], keys:[[0,'rest'],[0.2,[0.34,-0.33,-0.4,0,0,0.1]],[0.4,[0.12,-0.26,-0.86,0,0,0]],[1,'rest']]},
 };
 function updateViewModel(dt){
@@ -1440,10 +1917,11 @@ function hurtPlayer(dmg, src, o={}){
 }
 function die(){ player.hp = 0; player.dead = true; S.die(); setTimeout(() => showScreen('dead'), 1400); }
 function doPlayerHit(){
+  if (curWeapon().ranged) return shootPlayer(curWeapon());
   const w = curWeapon(), fx = -Math.sin(player.yaw), fz = -Math.cos(player.yaw);
   let hit = false;
   for (const m of monsters){
-    if (m.dead) continue;
+    if (m.dead || m.zone !== player.zone || (m.type === 'serpent' && m.headY > 2.6)) continue;
     const dx = m.x - player.x, dz = m.z - player.z, d = Math.hypot(dx, dz);
     if (d > w.reach + m.def.radius) continue;
     const ang = Math.acos(clamp((dx*fx + dz*fz)/(d||1), -1, 1));
@@ -1486,7 +1964,8 @@ function updatePlayer(dt){
   // attacking
   player.cd -= dt; player.switchT = Math.max(0, player.switchT - dt);
   if ((mouseDown || keys.Space) && player.cd <= 0 && !player.blocking && player.switchT <= 0){
-    player.atkT = 0; player.cd = curWeapon().cd; player.struck = false; S.swing();
+    player.atkT = 0; player.cd = curWeapon().cd; player.struck = false;
+    if (curWeapon().ranged){ player.struck = true; doPlayerHit(); } else S.swing();
   }
   if (player.atkT >= 0){
     player.atkT += dt; const s = player.atkT / curWeapon().cd;
@@ -1508,7 +1987,7 @@ function updatePlayer(dt){
     activateBoss();
   }
   // escape
-  if (!gate.closed && pi === exitTile.i && pj === exitTile.j && !won){ won = true; S.win(); showScreen(levelNum === 1 ? 'next' : 'won'); }
+  if (!gate.closed && pi === exitTile.i && pj === exitTile.j && !won){ won = true; S.win(); showScreen(levelNum < 3 ? 'next' : 'won'); }
 }
 // the boss fight starts when you walk into the hall, or as soon as you hurt the boss from anywhere
 function activateBoss(){
@@ -1534,7 +2013,7 @@ function drawMap(){
   mm.clearRect(0, 0, 176, 176);
   for (let j=0;j<H;j++) for (let i=0;i<W;i++){
     if (!explored[i + j*W] || !grid[j][i]) continue;
-    mm.fillStyle = grid[j][i] === 3 ? '#8aa8ff' : '#6b5d4a'; mm.fillRect(i*4, j*4, 4, 4);
+    mm.fillStyle = grid[j][i] === 3 ? '#8aa8ff' : grid[j][i] === 4 ? '#9a7a50' : '#6b5d4a'; mm.fillRect(i*4, j*4, 4, 4);
   }
   if (explored[gate.i + gate.j*W]){ mm.fillStyle = gate.closed ? '#c03020' : '#40c060'; mm.fillRect(gate.i*4, gate.j*4, 4, 4); }
   for (const p of pickups) if (explored[Math.floor(p.x/TS) + Math.floor(p.z/TS)*W]){ mm.fillStyle = p.type === 'potion' ? '#ff4060' : '#ffd070'; mm.fillRect(p.x/TS*4 - 1, p.z/TS*4 - 1, 2, 2); }
@@ -1561,9 +2040,11 @@ function updateHUD(){
   }
   const rs = document.querySelector('#rockslot span');
   if (rs){ rs.textContent = player.rockCd > 0 ? player.rockCd.toFixed(1) + 's' : 'ready'; rs.parentNode.classList.toggle('on', !(player.rockCd > 0)); }
-  const np = !player.dead && nearestPickup();
+  const np = !player.dead && nearestPickup(), nl = !player.dead && nearLadder();
   let pr = '';
-  if (np){
+  if (nl) pr = `E: ${nl.label}`;
+  else if (np && np.type === 'chest') pr = 'E: open the chest';
+  else if (np){
     const nm = np.type === 'shield' ? 'Shield' : WEAPONS[np.type].name;
     pr = player.weapons.length >= 4 && np.type !== 'shield' && !player.weapons.includes(np.type) ? `E: swap for ${nm}` : `E: take ${nm}`;
   }
@@ -1578,15 +2059,17 @@ function showScreen(kind){
   if (kind === 'title') el.innerHTML = `<div class="box"><h1>Escape from the Dungeon</h1>
     <p>You wake on cold straw. The lock on your cell has rusted through.<br>Somewhere below, the Warden carries the key to the outer gate.<br>Skeletons, zombies, spiders and snakes stand between you and the night air.</p>
     <div class="keys"><span>W A S D</span><span>move (Shift to run)</span><span>Mouse</span><span>look (or arrow keys)</span><span>Left click / Space</span><span>attack</span><span>Right click / F</span><span>block, once you have a shield</span><span>E</span><span>pick up a weapon</span><span>1 – 4 / wheel</span><span>switch weapon</span><span>Q</span><span>drink a potion</span><span>R</span><span>throw an exploding rock (beat a wind lord first)</span><span>M</span><span>map</span></div>
-    <button id="go">${levelNum === 1 ? 'Enter the dungeon' : 'Enter the temple'}</button><p class="dim">Headphones recommended.${levelNum === 1 ? ' · <a href="#" id="skip" style="color:#c9a96a">Start in level 2, the temple</a>' : ''}</p></div>`;
+    <button id="go">${['', 'Enter the dungeon', 'Enter the temple', 'Board the pirate ship'][levelNum]}</button><p class="dim">Headphones recommended.${levelNum === 1 ? ' · Start in <a href="#" id="skip" style="color:#c9a96a">level 2, the temple</a> or <a href="#" id="skip3" style="color:#c9a96a">level 3, the pirate ship</a>' : ''}</p></div>`;
   if (kind === 'paused') el.innerHTML = `<div class="box"><h2>Paused</h2><button id="go">Continue</button><p class="dim">Esc frees the mouse.</p></div>`;
-  if (kind === 'dead') el.innerHTML = `<div class="box"><h2>You died</h2><p>${levelNum === 1 ? 'The dungeon' : 'The temple'} keeps you. Monsters slain: ${player.kills}. Time: ${time}.</p><button id="again">Try again</button></div>`;
-  if (kind === 'next') el.innerHTML = `<div class="box"><h2>Out of the dungeon!</h2><p>Cold night air, and stars. But not for long: riders in bronze masks find you on the road.<br>You wake behind bars again, deep inside a desert temple, and your weapons are gone.</p><button id="next">Level 2: the temple</button></div>`;
-  if (kind === 'won') el.innerHTML = `<div class="box"><h1>You escaped!</h1><p>Dawn over the desert. Behind you the temple goes quiet.<br>Monsters slain: ${player.kills}. Time: ${time}.</p><button id="again">Play again from level 1</button></div>`;
+  if (kind === 'dead') el.innerHTML = `<div class="box"><h2>You died</h2><p>${['', 'The dungeon', 'The temple', 'The pirate ship'][levelNum]} keeps you. Monsters slain: ${player.kills}. Time: ${time}.</p><button id="again">Try again</button></div>`;
+  if (kind === 'next' && levelNum === 1) el.innerHTML = `<div class="box"><h2>Out of the dungeon!</h2><p>Cold night air, and stars. But not for long: riders in bronze masks find you on the road.<br>You wake behind bars again, deep inside a desert temple, and your weapons are gone.</p><button id="next">Level 2: the temple</button></div>`;
+  if (kind === 'next' && levelNum === 2) el.innerHTML = `<div class="box"><h2>Out of the temple!</h2><p>Dawn over the desert. You reach a harbor and stow away on a ship, but the crew finds you.<br>You wake in the brig of a pirate ship, and your weapons are gone. Again.</p><button id="next">Level 3: the pirate ship</button></div>`;
+  if (kind === 'won') el.innerHTML = `<div class="box"><h1>You escaped!</h1><p>You row away from the pirate ship. The sea is calm, and you are free at last.<br>Monsters slain: ${player.kills}. Time: ${time}.</p><button id="again">Play again from level 1</button></div>`;
   const go = $('go'); if (go) go.onclick = start;
   const newSeed = () => { seed = (Math.random()*1e9)|0; };
   const ag = $('again'); if (ag) ag.onclick = () => { newSeed(); if (kind === 'won') levelNum = 1; buildLevel(); start(); };
-  const nx = $('next'); if (nx) nx.onclick = () => { newSeed(); levelNum = 2; buildLevel(true); start(); };
+  const nx = $('next'); if (nx) nx.onclick = () => { newSeed(); levelNum++; buildLevel(true); start(); };
+  const s3 = $('skip3'); if (s3) s3.onclick = e => { e.preventDefault(); newSeed(); levelNum = 3; buildLevel(); start(); };
   const sk = $('skip'); if (sk) sk.onclick = e => { e.preventDefault(); newSeed(); levelNum = 2; buildLevel(); start(); };
 }
 function start(){
@@ -1595,7 +2078,8 @@ function start(){
   if (introPending){
     introPending = false;
     if (levelNum === 1) say('Level 1: The Dungeon');
-    else { say('Level 2: The Temple'); setTimeout(() => say('The guards took your weapons. Something glints in the straw...'), 1800); }
+    else if (levelNum === 2){ say('Level 2: The Temple'); setTimeout(() => say('The guards took your weapons. Something glints in the straw...'), 1800); }
+    else { say('Level 3: The Pirate Ship'); setTimeout(() => say('Locked in the brig, weapons gone. Something glints in the straw...'), 1800); }
   }
   try { const p = renderer.domElement.requestPointerLock(); if (p && p.catch) p.catch(() => {}); } catch(e) {}
   last = performance.now();
@@ -1606,7 +2090,7 @@ addEventListener('keydown', e => {
   keys[e.code] = true;
   if (!running) return;
   if (e.code === 'Space' || e.code.startsWith('Arrow')) e.preventDefault();
-  if (e.code === 'KeyE'){ const p = nearestPickup(); if (p) takePickup(p); }
+  if (e.code === 'KeyE'){ const l = nearLadder(); if (l) climb(l); else { const p = nearestPickup(); if (p) takePickup(p); } }
   if (e.code === 'KeyQ') drinkPotion();
   if (e.code === 'KeyR') throwRock();
   if (e.code === 'KeyM'){ mapBig = !mapBig; $('minimap').classList.toggle('big', mapBig); }
@@ -1643,7 +2127,7 @@ document.addEventListener('pointerlockchange', () => {
 addEventListener('blur', () => { mouseDown = rightDown = false; for (const k in keys) keys[k] = false; });
 
 // ---------- main loop ----------
-let last = performance.now(), flowT = 0, mapT = 0, torchT = 0, dripT = 4;
+let last = performance.now(), flowT = 0, mapT = 0, torchT = 0, dripT = 4, zoneT = 0, creakT = 5;
 function frame(now){
   requestAnimationFrame(frame);
   const dt = Math.min(0.05, (now - last)/1000); last = now;
@@ -1659,6 +2143,13 @@ function update(dt){
     separate();
     updatePickups(dt);
     updateProjectiles(dt);
+    updateTracers(dt);
+    if (levelNum === 3){
+      waterTex.offset.x += dt*0.004; waterTex.offset.y += dt*0.002;
+      if (player.zone === 'deck' && !serpent && !player.dead && !won){ seaT -= dt; if (seaT <= 0) spawnSerpent(); }
+      zoneT -= dt; if (zoneT <= 0){ zoneT = 0.25; applyZone(); }
+      creakT -= dt; if (creakT <= 0){ creakT = 4 + Math.random()*8; S.creak(); }
+    }
     updateParticles(dt);
     if (celldoor && celldoor.t >= 0 && celldoor.t < 4){ celldoor.t += dt; celldoor.bars.position.y = ease(Math.min(1, celldoor.t/2))*(WALL_H - 0.3); if (celldoor.t > 1) celldoor.closed = false; }
     if (gate.t >= 0 && gate.t < 4){ gate.t += dt; gate.bars.position.y = ease(Math.min(1, gate.t/3))*(WALL_H - 0.3); if (gate.t > 1.5) gate.closed = false; }
@@ -1670,7 +2161,7 @@ function update(dt){
 function render(now, dt){
   // torches: the six nearest get real lights
   torchT -= dt;
-  if (torchT <= 0 && torches){ torchT = 0.3; torches.sort((a,b) => Math.hypot(a.x-player.x, a.z-player.z) - Math.hypot(b.x-player.x, b.z-player.z)); }
+  if (torchT <= 0 && torches){ torchT = 0.3; const zd = t => Math.hypot(t.x-player.x, t.z-player.z) + (zoneAt(t.x, t.z) === player.zone ? 0 : 1000); torches.sort((a,b) => zd(a) - zd(b)); }
   const tt = now/1000;
   if (torches) torches.forEach((t, k) => {
     const fl = 0.8 + 0.2*Math.sin(tt*11 + t.ph) * Math.sin(tt*7.3 + t.ph*2);
@@ -1690,7 +2181,7 @@ showScreen('title');
 requestAnimationFrame(frame);
 
 if (DEBUG) window.__dg = {player, get monsters(){ return monsters; }, get warden(){ return warden; }, grid:() => grid, gate:() => gate, bossRoom:() => bossRoom, exitTile:() => exitTile, startRoom:() => startRoom,
-  regen(sd, lv){ seed = sd; if (lv) levelNum = lv; buildLevel(); }, celldoor:() => celldoor, get projectiles(){ return projectiles; }, level:() => levelNum, info:() => renderer.info.render, sim(sec){ for (let t=0;t<sec && running;t+=1/60) update(1/60); },
+  regen(sd, lv){ seed = sd; if (lv) levelNum = lv; buildLevel(); }, celldoor:() => celldoor, ladders:() => ladders, climb, spawnSerpent, get serpent(){ return serpent; }, zone:() => player.zone, get projectiles(){ return projectiles; }, level:() => levelNum, info:() => renderer.info.render, sim(sec){ for (let t=0;t<sec && running;t+=1/60) update(1/60); },
   tp(i, j){ player.x = wx(i); player.z = wx(j); }, god(on=true){ window.__god = on; }, rock(){ player.rockPower = true; slotsDirty = true; }, throwRock, give(t){ spawnPickup(t, player.x, player.z); }, seed:() => seed};
 </script>
 </body>
