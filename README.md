@@ -1,10 +1,11 @@
 # Escape from the Dungeon
 
-A first-person dungeon crawler that runs in the browser, in three levels. Every run generates new levels.
+A first-person dungeon crawler that runs in the browser, in four levels. Every run generates new levels.
 
 1. **The Dungeon.** You wake in a cell with nothing but your fists. Fight through skeletons, zombies, spiders and snakes, pick up better weapons, then beat the Warden, take his key and walk out through the gate into the night.
 2. **The Temple.** Recaptured, you wake behind bars in a desert temple, weapons gone. Two armored skeleton guards with bats stand outside the bars; find the rusty dagger in the straw, fight them through the bars, grab the keys from the one who carries them and unlock the cell. Every level 1 monster is here too, plus mummies and wind lords, and the Lizard Warlord guards the way out.
 3. **The Pirate Ship.** Caught again, you wake in the brig of a pirate ship, guarded the same way. Below deck: the level 2 monsters (no mummies) plus pirates and zombie pirates; a ladder at the back of the hold leads up to the deck. On the open deck you can see the sea all around; only the captain and the sea monster are up there. A chest at the bow always holds a pistol, the captain waits at the stern, and while you're on deck a sea monster keeps rising out of the water to strike at you. Beat the captain and take the rowboat at the stern.
+4. **The Volcano.** The rowboat lands you in a cell of black rock, guarded the same way. Among the lava pools and lavafalls: magma skeletons, magma zombies, minotaurs, and the zombies, skeletons, spiders, snakes and wind lords you know. Three knights roam here and fight the monsters. The Lava Lizard guards the way out.
 
 ## Monsters
 
@@ -22,6 +23,11 @@ A first-person dungeon crawler that runs in the browser, in three levels. Every 
 | Zombie pirate (level 3) | rusty dagger, tricorne hat | slow, stabs |
 | Sea monster (level 3) | – | rises from the sea beside the ship while you're on deck, marks a spot on the deck, then strikes there (damage and knockback); its head rests on the deck for a moment afterwards, and that's when melee weapons can reach it |
 | The Captain (level 3 boss) | sword, pistol, big hat | slashes up close and shoots from a distance: a red glint means he's aiming, so step aside. At half health he calls two pirates |
+| Magma skeleton (level 4) | sword | fights like a skeleton, but its burning skin hurts you (5) whenever it runs into you; a shield doesn't stop that |
+| Magma zombie (level 4) | spear and shield | fights like a zombie, with the same burning skin |
+| Minotaur (level 4) | club | big, tough, hits very hard, hard to knock back |
+| Knight (level 4) | axe or sword | three per volcano. Fights the monsters, and they fight back; leaves you alone unless you hit him |
+| The Lava Lizard (level 4 boss) | full armor, flaming sword, the gate key | slashes and slams like the Warden, with the same burning skin as the magma monsters; angrier at half health |
 | The Lizard Warlord (level 2 boss) | armor, flaming sword, the gate key | fights like the Warden and raises mummies from the sand, at most two at a time |
 
 ## Weapons
@@ -40,6 +46,7 @@ You start with fists. Weapons lie on the floor, and monsters drop theirs: skelet
 | Flaming Sword | 34 | medium | sets monsters on fire |
 | Pistol | 30 | long range | level 3: in the chest at the bow (or dropped by the captain); shoots where you aim, slow to reload; masts and cannons block shots |
 | Shield | – | – | hold right mouse or F to block most damage from the front |
+| Armor | – | – | level 4: 10% less damage from burning skin; from a knight you beat yourself, or rarely (15%) from a cell guard |
 
 Healing potions (Q to drink, up to 5) heal 40 and cure poison.
 
@@ -66,6 +73,6 @@ Everything (graphics, monsters, sounds, level generator) lives in `index.html`; 
 
 Each level is generated from a seed: rooms are placed on a 44×44 grid, joined by corridors, with your cell in one corner and the boss hall in the other. The only way out is the gated corridor behind the boss; the generator rejects any layout where you could get around the gate (or, in the temple, out of the cell). Monster mix depends on how deep a room is: snakes and spiders near the start, tougher monsters further in. The temple has its own sandstone walls with carved glyphs, columns, braziers, urns and sarcophagi.
 
-URL options: `?level=2` starts in the temple and `?level=3` on the pirate ship (the title screen links to both), `?seed=123` plays a fixed layout. `?debug=1` exposes `window.__dg` (teleport, god mode, spawn items, run the simulation faster) for testing.
+URL options: `?level=2` starts in the temple `?level=3` on the pirate ship and `?level=4` in the volcano (the title screen links to all three), `?seed=123` plays a fixed layout. `?debug=1` exposes `window.__dg` (teleport, god mode, spawn items, run the simulation faster) for testing.
 
 Made by Jan Brascamp.
