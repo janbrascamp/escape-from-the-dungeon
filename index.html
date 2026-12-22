@@ -818,10 +818,15 @@ function buildLevel(carry){
     const deep = rooms.filter(r => r.kind === 'room').sort((a,b) => fromStart[b.cx+b.cy*W] - fromStart[a.cx+a.cy*W]).slice(0, 3);
     for (let k=0;k<4;k++){ const r = deep[k % deep.length]; spawnMonster('windlord', ri(r.x, r.x+r.w-1), ri(r.y, r.y+r.h-1)); }
   }
-  // three knights in the volcano, each in a different room away from the cell
+  // two groups of knights in the volcano, 3 to 10 strong, each in its own roomy room away from the cell
   if (volcano){
-    const kr = rooms.filter(r => r.kind === 'room' && fromStart[r.cx+r.cy*W] > 12);
-    for (let k=0;k<3 && kr.length;k++){ const r = kr.splice(Math.floor(rnd()*kr.length), 1)[0]; spawnMonster('knight', ri(r.x+1, r.x+r.w-2), ri(r.y+1, r.y+r.h-2)); }
+    const kr = rooms.filter(r => r.kind === 'room' && fromStart[r.cx+r.cy*W] > 12).sort((a,b) => b.w*b.h - a.w*a.h).slice(0, 5);
+    for (let k=0;k<2 && kr.length;k++){
+      const r = kr.splice(Math.floor(rnd()*kr.length), 1)[0], n = ri(3, 10);
+      const tiles = []; for (let j=r.y;j<r.y+r.h;j++) for (let i=r.x;i<r.x+r.w;i++) tiles.push([i,j]);
+      tiles.sort((p,q) => Math.hypot(p[0]-r.cx, p[1]-r.cy) - Math.hypot(q[0]-r.cx, q[1]-r.cy)); // fill up from the middle
+      for (let q=0;q<n;q++) spawnMonster('knight', ...tiles[q % tiles.length]).group = k;
+    }
   }
   // snakes lurk in a few corridors
   const corr = floors.filter(([i,j]) => grid[j][i] === 2 && fromStart[i+j*W] > 10);
@@ -1648,7 +1653,7 @@ function updateMonster(m, dt){
     if (m.hotT <= 0 && !player.dead && pDist < d.radius + PR + 0.14){ m.hotT = 0.7; hurtPlayer(d.hot, m, {hot:true}); }
     if (pDist < 16 && Math.random() < dt*5) fire(m.x + (Math.random()-.5)*d.radius*1.6, Math.random()*d.height*0.8, m.z + (Math.random()-.5)*d.radius*1.6, 0.5);
   }
-  if (m.type === 'knight' && !player.knightSaid && pDist < 11 && los(m.x, m.z, player.x, player.z)){ player.knightSaid = true; say('A knight! He hunts monsters. Leave him be, and he leaves you be.'); }
+  if (m.type === 'knight' && !player.knightSaid && pDist < 11 && los(m.x, m.z, player.x, player.z)){ player.knightSaid = true; say('Knights! They hunt monsters. Leave them be, and they leave you be.'); }
   // warden phase two
   if ((m.type === 'warden' || m.type === 'captain') && !m.enraged && m.hp < d.hp*0.5){
     m.enraged = true;

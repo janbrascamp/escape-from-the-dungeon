@@ -5,7 +5,7 @@ A first-person dungeon crawler that runs in the browser, in four levels. Every r
 1. **The Dungeon.** You wake in a cell with nothing but your fists. Fight through skeletons, zombies, spiders and snakes, pick up better weapons, then beat the Warden, take his key and walk out through the gate into the night.
 2. **The Temple.** Recaptured, you wake behind bars in a desert temple, weapons gone. Two armored skeleton guards with bats stand outside the bars; find the rusty dagger in the straw, fight them through the bars, grab the keys from the one who carries them and unlock the cell. Every level 1 monster is here too, plus mummies and wind lords, and the Lizard Warlord guards the way out.
 3. **The Pirate Ship.** Caught again, you wake in the brig of a pirate ship, guarded the same way. Below deck: the level 2 monsters (no mummies) plus pirates and zombie pirates; a ladder at the back of the hold leads up to the deck. On the open deck you can see the sea all around; only the captain and the sea monster are up there. A chest at the bow always holds a pistol, the captain waits at the stern, and while you're on deck a sea monster keeps rising out of the water to strike at you. Beat the captain and take the rowboat at the stern.
-4. **The Volcano.** The rowboat lands you in a cell of black rock, guarded the same way. Among the lava pools and lavafalls: magma skeletons, magma zombies, minotaurs, and the zombies, skeletons, spiders, snakes and wind lords you know. Three knights roam here and fight the monsters. The Lava Lizard guards the way out.
+4. **The Volcano.** The rowboat lands you in a cell of black rock, guarded the same way. Among the lava pools and lavafalls: magma skeletons, magma zombies, minotaurs, and the zombies, skeletons, spiders, snakes and wind lords you know. Two groups of knights roam here and fight the monsters. The Lava Lizard guards the way out.
 
 ## Monsters
 
@@ -26,7 +26,7 @@ A first-person dungeon crawler that runs in the browser, in four levels. Every r
 | Magma skeleton (level 4) | sword | fights like a skeleton, but its burning skin hurts you (5) whenever it runs into you; a shield doesn't stop that |
 | Magma zombie (level 4) | spear and shield | fights like a zombie, with the same burning skin |
 | Minotaur (level 4) | club | big, tough, hits very hard, hard to knock back |
-| Knight (level 4) | axe or sword | three per volcano. Fights the monsters, and they fight back; leaves you alone unless you hit him |
+| Knight (level 4) | axe or sword | come in two groups of 3 to 10. They fight the monsters, and the monsters fight back; a knight leaves you alone unless you hit him |
 | The Lava Lizard (level 4 boss) | full armor, flaming sword, the gate key | slashes and slams like the Warden, with the same burning skin as the magma monsters; angrier at half health |
 | The Lizard Warlord (level 2 boss) | armor, flaming sword, the gate key | fights like the Warden and raises mummies from the sand, at most two at a time |
 
