@@ -281,6 +281,19 @@ const castleFloorTex = canvasTex(256, (x,s) => {
   for (let r=0;r<4;r++) for (let c=0;c<4;c++){ const v = ((r+c)%2 ? 58 : 92) + trnd()*12; x.fillStyle = `rgb(${v+3|0},${v|0},${v|0})`; x.fillRect(c*64+1, r*64+1, 62, 62); }
   speckle(x, s, 2600, 0.08);
 });
+const cobbleTex = canvasTex(256, (x,s) => {
+  x.fillStyle = '#23211f'; x.fillRect(0,0,s,s);
+  for (let r=0;r<10;r++) for (let c=-1;c<10;c++){ const v = 78 + trnd()*38; x.fillStyle = `rgb(${v+4|0},${v|0},${v-5|0})`; x.beginPath(); x.ellipse(c*25.6 + (r%2)*12.8 + 12.8 + (trnd()-.5)*3, r*25.6 + 12.8, 11.5 + trnd(), 11 + trnd()*1.5, trnd(), 0, 7); x.fill(); }
+  speckle(x, s, 2400, 0.08);
+});
+const duskTex = (() => { // evening sky, wrapped once round the horizon
+  const c = document.createElement('canvas'); c.width = 1024; c.height = 512; const x = c.getContext('2d'), g = x.createLinearGradient(0, 0, 0, 290);
+  g.addColorStop(0, '#0d1330'); g.addColorStop(0.45, '#2b2a5c'); g.addColorStop(0.75, '#8a4560'); g.addColorStop(1, '#f09a55'); x.fillStyle = g; x.fillRect(0, 0, 1024, 512);
+  for (let k=0;k<260;k++){ const y = trnd()*190; x.fillStyle = `rgba(255,250,235,${(1 - y/210)*(0.3+trnd()*0.7)})`; x.fillRect(trnd()*1024, y, 1+trnd()*1.4, 1+trnd()*1.4); }
+  x.fillStyle = '#f4ecd2'; x.beginPath(); x.arc(300, 105, 15, 0, 7); x.fill(); x.fillStyle = '#1b2046'; x.beginPath(); x.arc(307, 101, 13, 0, 7); x.fill();
+  for (let k=0;k<26;k++){ x.fillStyle = `rgba(${70+trnd()*60|0},45,75,0.35)`; x.beginPath(); x.ellipse(trnd()*1024, 165+trnd()*75, 40+trnd()*90, 4+trnd()*7, 0, 0, 7); x.fill(); }
+  const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace; return t;
+})();
 const bannerTex = canvasTex(128, (x,s) => {
   x.fillStyle = '#7a1418'; x.fillRect(0,0,s,s); x.strokeStyle = '#d0a540'; x.lineWidth = 7; x.strokeRect(9,6,s-18,s-12);
   x.fillStyle = '#d0a540'; x.beginPath(); [[34,78],[28,44],[48,60],[64,34],[80,60],[100,44],[94,78]].forEach(([a,b],i) => i ? x.lineTo(a,b) : x.moveTo(a,b)); x.fill(); x.fillRect(34,83,60,8);
@@ -549,8 +562,58 @@ function tryGenShip(){
   let c = 0; for (const v of tmp) if (v >= 0) c++;
   return c === 10;
 }
+// the castle: an open square in the middle, and a ring of rooms inside the walls around it
+function tryGenCastle(){
+  grid = []; for (let j=0;j<H;j++) grid.push(new Uint8Array(W));
+  rooms = []; celldoor = null; guardRoom = null;
+  const Q = 15, QS = 14, QE = Q+QS-1, cellY = ri(4, 8);
+  startRoom = {x:2, y:cellY-1, w:3, h:3, kind:'start'};
+  guardRoom = {x:6, y:cellY-2, w:5, h:5, kind:'guard'};
+  bossRoom = {x:Q, y:Q, w:QS, h:QS, kind:'boss'};
+  rooms.push(startRoom, guardRoom, bossRoom);
+  const gy = Q + (QS>>1), overlaps = r => rooms.some(o => r.x < o.x+o.w+2 && r.x+r.w+2 > o.x && r.y < o.y+o.h+2 && r.y+r.h+2 > o.y);
+  for (let t=0; rooms.length < 18 && t < 1500; t++){
+    const r = {w:ri(4,8), h:ri(4,7), kind:'room'}; r.x = ri(2, W-r.w-3); r.y = ri(2, H-r.h-3);
+    if (r.x+r.w > QE && r.y < gy+4 && r.y+r.h > gy-3) continue; // the gate tunnel runs here
+    if (!overlaps(r)) rooms.push(r);
+  }
+  if (rooms.length < 13) return false;
+  for (const r of rooms){ r.cx = r.x + (r.w>>1); r.cy = r.y + (r.h>>1); for (let j=r.y;j<r.y+r.h;j++) for (let i=r.x;i<r.x+r.w;i++) grid[j][i] = 1; }
+  // corridors stay in the ring: never through the square, the tunnel or the cell
+  const may = (i, j) => i > 1 && j > 1 && i < W-2 && j < H-2 && !(i >= Q-1 && i <= QE+1 && j >= Q-1 && j <= QE+1) && !(i > QE && j >= gy-1 && j <= gy+1) && !(i <= 5 && j >= cellY-2 && j <= cellY+2);
+  const link = (ax, ay, bx, by) => {
+    const from = new Int32Array(W*H).fill(-1), q = [ax + ay*W], end = bx + by*W; from[q[0]] = q[0];
+    for (let h=0; h<q.length && from[end] < 0; h++){
+      const c = q[h], i = c%W, j = (c/W)|0, last = c - from[c];
+      const dirs = [1, -1, W, -W].sort((a,b) => (b === last) - (a === last)); // prefer going straight on
+      for (const d of dirs){ const n = c+d; if (from[n] < 0 && may(n%W, (n/W)|0)){ from[n] = c; q.push(n); } }
+    }
+    if (from[end] < 0) return false;
+    for (let c=end; c !== from[c]; c = from[c]){ const i = c%W, j = (c/W)|0; if (!grid[j][i]) grid[j][i] = 2; }
+    if (!grid[ay][ax]) grid[ay][ax] = 2;
+    return true;
+  };
+  // go round the ring from the south side of the tunnel to the north side
+  const ring = rooms.filter(r => r !== startRoom && r !== bossRoom), ang = r => (Math.atan2(r.cy - gy, r.cx - gy) + Math.PI*2) % (Math.PI*2);
+  ring.sort((a, b) => ang(a) - ang(b));
+  for (let k=1;k<ring.length;k++) if (!link(ring[k-1].cx, ring[k-1].cy, ring[k].cx, ring[k].cy)) return false;
+  // two ways into the square, both on the far side of the ring
+  const n = ring.length, dx = QE-3;
+  grid[Q-1][dx] = grid[Q-2][dx] = 2; if (!link(dx, Q-2, ring[n-1].cx, ring[n-1].cy)) return false;
+  grid[QE+1][dx] = grid[QE+2][dx] = 2; if (!link(dx, QE+2, ring[0].cx, ring[0].cy)) return false;
+  grid[cellY][5] = 1;
+  // the castle gate: a tunnel from the square out through the walls
+  for (let i=QE+1;i<=W-4;i++){ if (grid[gy][i] || grid[gy-1][i] || grid[gy+1][i]) return false; }
+  for (let i=QE+1;i<=W-4;i++) grid[gy][i] = 3;
+  gate = {i:QE+1, j:gy, closed:true, t:-1}; exitTile = {i:W-4, j:gy};
+  celldoor = {i:5, j:cellY, x:6*TS, closed:true, t:-1};
+  const tmp = new Int16Array(W*H); bfs(startRoom.cx, startRoom.cy, tmp);
+  let c = 0; for (const v of tmp) if (v >= 0) c++;
+  return c === 10;
+}
 function tryGen(){
   if (levelNum === 3) return tryGenShip();
+  if (levelNum === 5) return tryGenCastle();
   grid = []; for (let j=0;j<H;j++) grid.push(new Uint8Array(W));
   rooms = [];
   const overlaps = r => rooms.some(o => r.x < o.x+o.w+2 && r.x+r.w+2 > o.x && r.y < o.y+o.h+2 && r.y+r.h+2 > o.y);
@@ -562,8 +625,7 @@ function tryGen(){
     guardRoom = {x:6, y:cellY-2, w:5, h:5, kind:'guard'};
     rooms.push(startRoom, guardRoom);
   } else { startRoom = {x:ri(2,4), y:ri(2,4), w:3, h:3, kind:'start'}; rooms.push(startRoom); }
-  const bs = levelNum === 5 ? 11 : 9; // the dragon needs room
-  bossRoom = {w:bs, h:bs, kind:'boss'}; bossRoom.x = W - bossRoom.w - 6; bossRoom.y = H - bossRoom.h - ri(4,10); rooms.push(bossRoom);
+  bossRoom = {w:9, h:9, kind:'boss'}; bossRoom.x = W - bossRoom.w - 6; bossRoom.y = H - bossRoom.h - ri(4,10); rooms.push(bossRoom);
   let tries = 0;
   while (rooms.length < 15 && tries++ < 600){
     const r = {w:ri(4,8), h:ri(4,7), kind:'room'}; r.x = ri(2, W-r.w-3); r.y = ri(2, H-r.h-3);
@@ -611,7 +673,7 @@ function bfs(si, sj, out){
   }
 }
 
-const HALL_H = 7.6, SMOKE = new THREE.Color(0x4a4643); let smokeK = 0;
+const HALL_H = 7.6, SMOKE = new THREE.Color(0x4a4643); let smokeK = 0, yardK = 0, skyDome = null;
 const inBoss = (i, j) => i >= bossRoom.x && i < bossRoom.x+bossRoom.w && j >= bossRoom.y && j < bossRoom.y+bossRoom.h;
 // is tile (i,j) of room r beside an opening in its wall? Nothing solid may stand there, or it could plug the way through
 function byOpening(r, i, j){
@@ -647,17 +709,35 @@ function buildLevel(carry){
   const dummy = new THREE.Object3D();
   const fm = new THREE.InstancedMesh(new THREE.PlaneGeometry(TS,TS), M(0xffffff,{map:tFloor, bumpMap:tFloor, bumpScale:2, ...(volcano ? {emissive:0xffffff, emissiveMap:volcFloor.glow, emissiveIntensity:0.9} : {})}), floors.length);
   const cm = new THREE.InstancedMesh(new THREE.PlaneGeometry(TS,TS), M(0xffffff,{map:tCeil}), floors.length);
+  skyDome = null;
   floors.forEach(([i,j],k) => {
     dummy.position.set(wx(i), 0, wx(j)); dummy.rotation.set(-Math.PI/2, 0, 0); dummy.updateMatrix(); fm.setMatrixAt(k, dummy.matrix);
-    dummy.position.y = castle && inBoss(i, j) ? HALL_H : WALL_H; dummy.rotation.set(Math.PI/2, 0, 0); dummy.updateMatrix(); cm.setMatrixAt(k, dummy.matrix);
+    dummy.position.y = castle && inBoss(i, j) ? -5 : WALL_H; // no roof over the square dummy.rotation.set(Math.PI/2, 0, 0); dummy.updateMatrix(); cm.setMatrixAt(k, dummy.matrix);
   });
   const wm = new THREE.InstancedMesh(new THREE.BoxGeometry(TS, WALL_H, TS), M(0xffffff,{map:tWall, bumpMap:tWall, bumpScale:3, ...(volcano ? {emissive:0xffffff, emissiveMap:volcWall.glow, emissiveIntensity:1.1} : {})}), walls.length);
   walls.forEach(([i,j],k) => { dummy.position.set(wx(i), WALL_H/2, wx(j)); dummy.rotation.set(0,0,0); dummy.updateMatrix(); wm.setMatrixAt(k, dummy.matrix); });
-  if (castle){ // the dragon's hall is much taller: carry its walls up above the doorways
+  if (castle){ // the castle walls rise around the square, above the rooms and doorways
     const ring = []; for (let j=bossRoom.y-1;j<=bossRoom.y+bossRoom.h;j++) for (let i=bossRoom.x-1;i<=bossRoom.x+bossRoom.w;i++) if (!inBoss(i, j)) ring.push([i,j]);
     const um = new THREE.InstancedMesh(new THREE.BoxGeometry(TS, HALL_H-WALL_H, TS), M(0xffffff, {map:tWall, bumpMap:tWall, bumpScale:3}), ring.length);
     ring.forEach(([i,j],k) => { dummy.position.set(wx(i), (HALL_H+WALL_H)/2, wx(j)); dummy.rotation.set(0,0,0); dummy.updateMatrix(); um.setMatrixAt(k, dummy.matrix); });
     level.add(um);
+    const bx0 = bossRoom.x*TS, bz0 = bossRoom.y*TS, bw = bossRoom.w*TS, stone = M(0xffffff, {map:tWall}), dark = M(0x4a1c20, {roughness:0.9}), lit = B(0xffc060);
+    const cob = cobbleTex.clone(); cob.needsUpdate = true; cob.repeat.set(bossRoom.w, bossRoom.h);
+    const ground = new THREE.Mesh(new THREE.PlaneGeometry(bw, bw), M(0xffffff, {map:cob, bumpMap:cob, bumpScale:3})); ground.rotation.x = -Math.PI/2; ground.position.set(bx0+bw/2, 0.008, bz0+bw/2); level.add(ground);
+    // battlements along the top, lit windows below them
+    const mer = []; for (let k=0.5;k<bossRoom.w*2;k+=1.6) mer.push([bx0+k, bz0-0.35], [bx0+k, bz0+bw+0.35], [bx0-0.35, bz0+k], [bx0+bw+0.35, bz0+k]);
+    const mm2 = new THREE.InstancedMesh(new THREE.BoxGeometry(0.8, 0.8, 0.8), M(0x73757e, {roughness:0.9}), mer.length);
+    mer.forEach(([x,z],k) => { dummy.position.set(x, HALL_H+0.4, z); dummy.rotation.set(0,0,0); dummy.updateMatrix(); mm2.setMatrixAt(k, dummy.matrix); }); level.add(mm2);
+    for (let k=3;k<bw;k+=5.5) for (const [x,z,ry] of [[bx0+k,bz0+0.02,0],[bx0+k,bz0+bw-0.02,Math.PI],[bx0+0.02,bz0+k,Math.PI/2],[bx0+bw-0.02,bz0+k,-Math.PI/2]]){
+      if (rnd() < 0.35) continue; const wn = new THREE.Mesh(new THREE.PlaneGeometry(0.32, 0.95), lit); wn.position.set(x, 6.2, z); wn.rotation.y = ry; level.add(wn);
+    }
+    // a round tower on each corner
+    for (const [sx,sz] of [[0,0],[1,0],[0,1],[1,1]]){
+      const x = bx0 + sx*bw + (sx ? 0.9 : -0.9), z = bz0 + sz*bw + (sz ? 0.9 : -0.9), tw = cyl(2.0, 2.1, 9.5, stone, 16); tw.position.set(x, WALL_H + 4.75, z); level.add(tw);
+      const rf = new THREE.Mesh(new THREE.ConeGeometry(2.6, 3.6, 16), dark); rf.position.set(x, WALL_H + 11.3, z); level.add(rf);
+      const w = new THREE.Mesh(new THREE.PlaneGeometry(0.4, 1.0), lit); w.position.set(x + (sx ? -1 : 1)*1.46, 10.2, z + (sz ? -1 : 1)*1.46); w.rotation.y = Math.atan2(sx ? -1 : 1, sz ? -1 : 1); level.add(w);
+    }
+    skyDome = new THREE.Mesh(new THREE.SphereGeometry(120, 32, 20), new THREE.MeshBasicMaterial({map:duskTex, side:THREE.BackSide, fog:false, transparent:true, depthWrite:false})); skyDome.position.set(bx0+bw/2, 0, bz0+bw/2); skyDome.renderOrder = -10; level.add(skyDome);
   }
   fm.userData.zone = cm.userData.zone = wm.userData.zone = 'below';
   level.add(fm, cm, wm);
@@ -671,7 +751,7 @@ function buildLevel(carry){
   for (const [i,j,di,dj] of cands){
     if (torches.some(t => Math.max(Math.abs(t.i-i), Math.abs(t.j-j)) < (temple ? 6 : 4))) continue;
     if (guardRoom && i <= 5 && j >= startRoom.y-1 && j <= startRoom.y+3) continue;
-    if (gate && j===gate.j && i>=gate.i) continue;
+    if (gate && j===gate.j && i>=gate.i && !(castle && i > gate.i+2 && i < exitTile.i-2)) continue;
     const x = wx(i) + di*(TS/2-0.15), z = wx(j) + dj*(TS/2-0.15);
     const g = new THREE.Group(); g.position.set(x, 2.0, z); g.rotation.y = Math.atan2(-di, -dj);
     if (volcano && grid[j][i] === 1 && rnd() < 0.45){ // a lavafall down the wall instead of a torch
@@ -721,14 +801,19 @@ function buildLevel(carry){
       continue;
     }
     if (castle && r.kind !== 'start'){
-      const hall = r.kind === 'boss', big = r.w >= 5 && r.h >= 5, stone = M(0x8a8c94, {roughness:0.85}), o = hall ? 2 : 1, ph = hall ? HALL_H : WALL_H, pr = hall ? 0.6 : 0.32;
+      const hall = r.kind === 'boss', big = r.w >= 5 && r.h >= 5, stone = M(0x8a8c94, {roughness:0.85}), o = hall ? 3 : 1, ph = hall ? 4.2 : WALL_H, pr = hall ? 0.68 : 0.32;
       if (big) for (const [i,j] of [[r.x+o,r.y+o],[r.x+r.w-1-o,r.y+o],[r.x+o,r.y+r.h-1-o],[r.x+r.w-1-o,r.y+r.h-1-o]]){
         const g = new THREE.Group(); g.position.set(wx(i), 0, wx(j));
         const c = cyl(pr*0.92, pr, ph, stone, 12); c.position.y = ph/2; g.add(c);
         for (const y of [0.12, ph-0.12]){ const b = box(pr*2.5, 0.24, pr*2.5, stone); b.position.y = y; g.add(b); }
-        level.add(g); props.push({x:wx(i), z:wx(j), r:hall ? 0.7 : 0.42});
+        if (hall){ // a fire bowl on top
+          const bowl = cyl(0.7, 0.4, 0.3, goldM, 14); bowl.position.y = ph + 0.15; g.add(bowl);
+          const f1 = glowSprite(0xff7a20, 1.6), f2 = glowSprite(0xffe08a, 0.8); f1.position.y = ph + 0.75; f2.position.y = ph + 0.6; g.add(f1, f2);
+          torches.push({i, j, x:wx(i), z:wx(j), f1, f2, ph:rnd()*10, big:true, y:ph+1.2, size:2.6});
+        }
+        level.add(g); props.push({x:wx(i), z:wx(j), r:hall ? 0.75 : 0.42});
       }
-      if (big){ // a red carpet down the middle
+      if (big && !hall){ // a red carpet down the middle
         const cw = (r.w-1.6)*TS, cp = new THREE.Mesh(new THREE.PlaneGeometry(cw, 1.5), M(0x7a1a1e, {roughness:1})); cp.rotation.x = -Math.PI/2; cp.position.set((r.x + r.w/2)*TS, 0.012, wx(r.cy)); level.add(cp);
         for (const s of [-1,1]){ const e = new THREE.Mesh(new THREE.PlaneGeometry(cw, 0.1), M(0xc9a040)); e.rotation.x = -Math.PI/2; e.position.set((r.x + r.w/2)*TS, 0.016, wx(r.cy) + s*0.7); level.add(e); }
       }
@@ -904,7 +989,7 @@ function buildLevel(carry){
       continue;
     }
     if (r.kind === 'boss'){
-      warden = spawnMonster(L.boss, gate.i-(castle ? 4 : 2), gate.j); warden.yaw = -Math.PI/2;
+      warden = spawnMonster(L.boss, castle ? r.cx : gate.i-2, castle ? r.cy : gate.j); warden.yaw = -Math.PI/2;
       continue;
     }
     const d = depth(r.cx, r.cy);
@@ -970,7 +1055,7 @@ function buildLevel(carry){
   Object.assign(player, {x:wx(startRoom.cx), z:wx(startRoom.cy), yaw:0, pitch:0, hp:100, maxHp:100, stamina:1,
     weapons:['fists'], cur:0, shield:false, blocking:false, potions:0, atkT:-1, cd:0, struck:false, poison:0,
     hurtT:0, shake:0, bob:0, stepT:0, dead:false, kills:keep.kills, time:keep.time, switchT:0, kx:0, kz:0, airT:0, rockPower:false, rockCd:0, zone:'below', armor:false, hotSaid:false, knightSaid:false, meat:0, dogSaid:false});
-  arrows = []; pet = null; smokeT = 0; smokeK = 0;
+  arrows = []; pet = null; smokeT = 0; smokeK = 0; yardK = 0;
   // face the way out of the cell
   player.yaw = celldoor ? -Math.PI/2 : Math.atan2(-(startRoom.cx > W/2 ? -1 : 1), -(startRoom.cy > H/2 ? -1 : 1));
   slotsDirty = true;
@@ -1120,7 +1205,7 @@ function updateArrows(dt){
         damageMonster(m, a.dmg*(0.9 + Math.random()*0.2), {bullet:true, by:a.by}); a.t = 99; if (a.by) break;
         $('cross').classList.add('hit'); setTimeout(() => $('cross').classList.remove('hit'), 120); break;
       }
-      if (a.y < 0.02 || a.y > HALL_H || solid(Math.floor(a.x/TS), Math.floor(a.z/TS)) || props.some(p => a.y < (p.h || 9) && Math.hypot(p.x - a.x, p.z - a.z) < p.r - 0.05)){ a.stuck = true; a.t = 0; S.whiff(); break; }
+      if (a.y < 0.02 || a.y > 25 || solid(Math.floor(a.x/TS), Math.floor(a.z/TS)) || props.some(p => a.y < (p.h || 9) && Math.hypot(p.x - a.x, p.z - a.z) < p.r - 0.05)){ a.stuck = true; a.t = 0; S.whiff(); break; }
     }
     a.g.position.set(a.x, a.y, a.z); if (!a.stuck) a.g.lookAt(a.x + a.vx, a.y + a.vy, a.z + a.vz);
     if (a.t > (a.stuck ? 8 : 5)){ level.remove(a.g); arrows.splice(arrows.indexOf(a), 1); }
@@ -2720,7 +2805,7 @@ function showScreen(kind){
   if (kind === 'next' && levelNum === 1) el.innerHTML = `<div class="box"><h2>Out of the dungeon!</h2><p>Cold night air, and stars. But not for long: riders in bronze masks find you on the road.<br>You wake behind bars again, deep inside a desert temple, and your weapons are gone.</p><button id="next">Level 2: the temple</button></div>`;
   if (kind === 'next' && levelNum === 2) el.innerHTML = `<div class="box"><h2>Out of the temple!</h2><p>Dawn over the desert. You reach a harbor and stow away on a ship, but the crew finds you.<br>You wake in the brig of a pirate ship, and your weapons are gone. Again.</p><button id="next">Level 3: the pirate ship</button></div>`;
   if (kind === 'next' && levelNum === 3) el.innerHTML = `<div class="box"><h2>Off the pirate ship!</h2><p>You row until your arms give out. The current carries you to an island that smokes.<br>You wake in a cell of black rock, deep inside a volcano. Your weapons are gone, of course.</p><button id="next">Level 4: the volcano</button></div>`;
-  if (kind === 'next' && levelNum === 4) el.innerHTML = `<div class="box"><h2>Out of the volcano!</h2><p>You climb out onto the mountainside, straight into the arms of the castle watch.<br>One more cell. One more pair of guards. And somewhere above you, something very large is breathing.</p><button id="next">Level 5: the castle</button></div>`;
+  if (kind === 'next' && levelNum === 4) el.innerHTML = `<div class="box"><h2>Out of the volcano!</h2><p>You climb out onto the mountainside, straight into the arms of the castle watch.<br>One more cell. One more pair of guards. And from the square in the middle of the castle comes the sound of something very large, breathing.</p><button id="next">Level 5: the castle</button></div>`;
   if (kind === 'won') el.innerHTML = `<div class="box"><h1>You escaped!</h1><p>The drawbridge comes down and you walk out into the morning. Dungeon, temple, ship, volcano, castle: nothing could hold you. You are free at last.<br>Monsters slain: ${player.kills}. Time: ${time}.</p><button id="again">Play again from level 1</button></div>`;
   const go = $('go'); if (go) go.onclick = start;
   const newSeed = () => { seed = (Math.random()*1e9)|0; };
@@ -2807,7 +2892,9 @@ function update(dt){
     updateTracers(dt); updateArrows(dt);
     if (levelNum === 5){ // dragon smoke closes in, then thins out
       smokeT = Math.max(0, smokeT - dt); smokeK += ((smokeT > 1.5 ? 1 : 0) - smokeK)*Math.min(1, dt*1.6);
-      const L = LV(); scene.fog.density = lerp(L.density, 0.3, smokeK); scene.fog.color.setHex(L.fog).lerp(SMOKE, smokeK); scene.background.copy(scene.fog.color);
+      const L = LV(), yard = inBoss(Math.floor(player.x/TS), Math.floor(player.z/TS)) ? 1 : 0; yardK += (yard - yardK)*Math.min(1, dt*2.5);
+      sun.intensity = 0.7*yardK*(1 - smokeK*0.6); hemi.intensity = 0.7*yardK; if (skyDome) skyDome.material.opacity = 1 - smokeK;
+      scene.fog.density = lerp(lerp(L.density, 0.014, yardK), 0.3, smokeK); scene.fog.color.setHex(L.fog).lerp(SMOKE, smokeK); scene.background.copy(scene.fog.color);
     }
     if (levelNum === 4) lavaTex.offset.y += dt*0.12;
     if (levelNum === 3){
@@ -2831,9 +2918,9 @@ function render(now, dt){
   const tt = now/1000;
   if (torches) torches.forEach((t, k) => {
     const fl = 0.8 + 0.2*Math.sin(tt*11 + t.ph) * Math.sin(tt*7.3 + t.ph*2);
-    const sc = t.big ? 1.15 : 1; t.f1.scale.setScalar(0.55*fl*sc); t.f2.scale.setScalar(0.25*fl*sc);
+    const sc = t.size || (t.big ? 1.15 : 1); t.f1.scale.setScalar(0.55*fl*sc); t.f2.scale.setScalar(0.25*fl*sc);
     if (t.big){ const cd = Math.hypot(t.x - camera.position.x, t.z - camera.position.z), o = clamp((cd - 0.7)/1.3, 0.15, 1); t.f1.material.opacity = o; t.f2.material.opacity = o; }
-    if (k < torchLights.length){ torchLights[k].position.set(t.x, t.pool ? 0.9 : t.big ? 1.6 : 2.2, t.z); torchLights[k].intensity = (levelNum === 2 ? 4.5 : levelNum === 5 ? 11 : 7)*fl; }
+    if (k < torchLights.length){ torchLights[k].position.set(t.x, t.y || (t.pool ? 0.9 : t.big ? 1.6 : 2.2), t.z); torchLights[k].intensity = (levelNum === 2 ? 4.5 : levelNum === 5 ? 11 : 7)*fl; }
   });
   if (player.x !== undefined){ lantern.position.set(camera.position.x, camera.position.y + 0.1, camera.position.z); }
   if (vmWeapon && player.weapons) updateViewModel(dt);
