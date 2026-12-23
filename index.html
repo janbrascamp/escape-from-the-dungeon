@@ -92,9 +92,11 @@ const WEAPONS = {
   spear:      {name:'Spear',         dmg:15, reach:3.0, cd:0.66, arc:0.6, style:'thrust'},
   flamesword: {name:'Flaming Sword', dmg:34, reach:2.5, cd:0.5,  arc:1.5, style:'swing', fire:true},
   pistol:     {name:'Pistol',        dmg:30, reach:22,  cd:1.3,  arc:0,   style:'shoot', ranged:true},
+  bow:        {name:'Bow',           dmg:20, reach:30,  cd:0.95, arc:0,   style:'bow',   ranged:true, arrow:{speed:26, drop:4}},
+  crossbow:   {name:'Crossbow',      dmg:40, reach:40,  cd:1.9,  arc:0,   style:'shoot', ranged:true, arrow:{speed:40, drop:1.5}},
 };
 
-let levelNum = clamp(parseInt(params.get('level')) || 1, 1, 4);
+let levelNum = clamp(parseInt(params.get('level')) || 1, 1, 5);
 const LEVELS = {
   1: {name:'The Dungeon', boss:'warden', bossName:'THE WARDEN', fog:0x050403, ambient:0x7080a8, ambientI:0.55, sky:0xcfe0ff, skyLight:0xbfd6ff,
       weights: d => ({snake:0.8-d*0.5, spider:0.6, skeleton:0.7+d*0.7, zombie:0.1+d*1.5})},
@@ -104,6 +106,8 @@ const LEVELS = {
       weights: d => ({snake:0.3, spider:0.2, skeleton:0.35+d*0.3, zombie:0.1+d*0.4, pirate:0.6+d*0.5, zombiepirate:0.6+d*0.5})},
   4: {name:'The Volcano', boss:'lavalizard', bossName:'THE LAVA LIZARD', fog:0x160602, ambient:0xb07858, ambientI:0.55, sky:0xffe6c8, skyLight:0xffd0a0,
       weights: d => ({snake:0.25, spider:0.25, skeleton:0.35, zombie:0.3, magmaskeleton:0.5+d*0.5, magmazombie:0.35+d*0.5, minotaur:d < 0.25 ? 0 : 0.15+d*0.4})},
+  5: {name:'The Castle', boss:'dragon', bossName:'THE FIRE DRAGON', fog:0x090a10, ambient:0xa8a4b8, ambientI:1.15, sky:0xd6e8ff, skyLight:0xd0e4ff, density:0.045,
+      weights: d => ({snake:0.2, spider:0.25, skeleton:0.3, zombie:0.3, magmaskeleton:0.2+d*0.3, magmazombie:0.15+d*0.3, zombieknight:0.45+d*0.4, demon:0.3+d*0.6, zombiedemon:0.2+d*0.35, minotaur:d < 0.3 ? 0 : 0.1+d*0.25})},
 };
 const LV = () => LEVELS[levelNum];
 
@@ -264,6 +268,23 @@ const lavaTex = canvasTex(256, (x,s) => {
   for (let k=0;k<60;k++){ x.fillStyle = trnd() < 0.5 ? 'rgba(255,200,70,0.55)' : 'rgba(150,25,0,0.5)'; x.beginPath(); x.ellipse(trnd()*s, trnd()*s, 6+trnd()*14, 14+trnd()*34, 0, 0, 7); x.fill(); }
 });
 const magmaMat = () => M(0xffffff, {map:magmaSkin.map, emissiveMap:magmaSkin.glow, emissive:0xffffff, emissiveIntensity:1.3});
+const castleWallTex = canvasTex(256, (x,s) => {
+  x.fillStyle = '#2c2d31'; x.fillRect(0,0,s,s);
+  const rows = 6, bh = s/rows;
+  for (let r=0;r<rows;r++){ const bw = s/3, off = (r%2)*bw/2;
+    for (let c=-1;c<4;c++){ const v = 92 + trnd()*30; x.fillStyle = `rgb(${v|0},${v+2|0},${v+8|0})`; x.fillRect(c*bw+off+1.5, r*bh+1.5, bw-3, bh-3);
+      x.fillStyle = 'rgba(255,255,255,0.09)'; x.fillRect(c*bw+off+1.5, r*bh+1.5, bw-3, 2.5); x.fillStyle = 'rgba(0,0,0,0.2)'; x.fillRect(c*bw+off+1.5, (r+1)*bh-4, bw-3, 2.5); } }
+  speckle(x, s, 2600, 0.07);
+});
+const castleFloorTex = canvasTex(256, (x,s) => {
+  x.fillStyle = '#1c1c20'; x.fillRect(0,0,s,s);
+  for (let r=0;r<4;r++) for (let c=0;c<4;c++){ const v = ((r+c)%2 ? 58 : 92) + trnd()*12; x.fillStyle = `rgb(${v+3|0},${v|0},${v|0})`; x.fillRect(c*64+1, r*64+1, 62, 62); }
+  speckle(x, s, 2600, 0.08);
+});
+const bannerTex = canvasTex(128, (x,s) => {
+  x.fillStyle = '#7a1418'; x.fillRect(0,0,s,s); x.strokeStyle = '#d0a540'; x.lineWidth = 7; x.strokeRect(9,6,s-18,s-12);
+  x.fillStyle = '#d0a540'; x.beginPath(); [[34,78],[28,44],[48,60],[64,34],[80,60],[100,44],[94,78]].forEach(([a,b],i) => i ? x.lineTo(a,b) : x.moveTo(a,b)); x.fill(); x.fillRect(34,83,60,8);
+});
 const flameTex = canvasTex(64, (x,s) => {
   const g = x.createRadialGradient(s/2,s/2,0,s/2,s/2,s/2);
   g.addColorStop(0,'rgba(255,255,255,1)'); g.addColorStop(0.35,'rgba(255,255,255,0.6)'); g.addColorStop(1,'rgba(255,255,255,0)');
@@ -282,6 +303,13 @@ function glowSprite(color, size, opacity=1){
   s.scale.setScalar(size); return s;
 }
 
+function makeArrow(){ // points along +Z
+  const g = new THREE.Group();
+  const sh = cyl(0.011, 0.011, 0.6, M(0x8a6a40), 5); sh.rotation.x = Math.PI/2; g.add(sh);
+  const tip = new THREE.Mesh(new THREE.ConeGeometry(0.028, 0.09, 5), M(0xc8ccd4)); tip.rotation.x = Math.PI/2; tip.position.z = 0.34; g.add(tip);
+  for (const r of [0, Math.PI/2]){ const f = box(0.075, 0.005, 0.12, M(0xb03030)); f.rotation.z = r; f.position.z = -0.25; g.add(f); }
+  return g;
+}
 function makeWeaponMesh(type){
   const g = new THREE.Group();
   const steel = M(0xc8ccd4, {metalness:0.25, roughness:0.35}), wood = M(0x6b4a2b), dark = M(0x3a3a40, {metalness:0.3, roughness:0.5}), leather = M(0x3b2618);
@@ -318,6 +346,29 @@ function makeWeaponMesh(type){
     g.userData.muzzle = 0.38;
   } else if (type==='fists'){
     g.add(box(0.11, 0.1, 0.13, M(0xc89a7a)));
+  } else if (type==='bow'){ // the arrow lies along +Y, the limbs along Z
+    const str = M(0xe8e0d0);
+    for (const s of [-1,1]){
+      const a = box(0.035, 0.05, 0.26, wood); a.position.set(0, 0.2, s*0.14); a.rotation.x = s*0.25; g.add(a);
+      const b = box(0.028, 0.04, 0.26, wood); b.position.set(0, 0.1, s*0.36); b.rotation.x = s*0.65; g.add(b);
+      const st = box(0.006, 0.006, 0.48, str); st.position.set(0, 0.0, s*0.23); st.rotation.x = -s*0.06; g.add(st);
+    }
+    const gr = box(0.045, 0.06, 0.1, leather); gr.position.y = 0.23; g.add(gr);
+    const ar = makeArrow(); ar.rotation.x = -Math.PI/2; ar.position.y = 0.32; g.add(ar);
+  } else if (type==='crossbow'){
+    const stock = box(0.055, 0.6, 0.07, wood); stock.position.y = 0.1; g.add(stock);
+    const grip = box(0.045, 0.06, 0.16, wood); grip.position.set(0, -0.06, -0.1); g.add(grip);
+    for (const s of [-1,1]){
+      const a = box(0.28, 0.045, 0.03, dark); a.position.set(s*0.15, 0.33, 0.03); a.rotation.z = -s*0.3; g.add(a);
+      const st = box(0.31, 0.008, 0.008, M(0xe8e0d0)); st.position.set(s*0.145, 0.2, 0.045); st.rotation.z = s*0.29; g.add(st);
+    }
+    const ar = makeArrow(); ar.scale.setScalar(0.65); ar.rotation.x = -Math.PI/2; ar.position.set(0, 0.32, 0.05); g.add(ar);
+  } else if (type==='meat'){
+    const red = M(0x9a3028, {emissive:0x200404}), fat = M(0xe0b8a0), bn = M(0xe8e0cc);
+    const a = sph(0.13, red); a.scale.set(1.1, 0.8, 0.9); a.position.y = 0.12; g.add(a);
+    const f = sph(0.09, fat); f.position.set(0.06, 0.17, 0.02); f.scale.y = 0.6; g.add(f);
+    const b = cyl(0.022, 0.022, 0.34, bn, 6); b.rotation.z = 1.2; b.position.set(-0.18, 0.16, 0); g.add(b);
+    for (const o of [-0.03, 0.03]){ const k = sph(0.035, bn, 6, 5); k.position.set(-0.34, 0.22 + o, 0); g.add(k); }
   } else if (type==='armor'){
     const plate = M(0xaeb4be, {metalness:0.35, roughness:0.35}), trim = M(0xc9a040, {metalness:0.5, roughness:0.35});
     const chest = box(0.42, 0.42, 0.24, plate); chest.position.y = 0.21; g.add(chest);
@@ -418,6 +469,10 @@ const S = {
   seaRoar(){ tone(48,2.2,{type:'sawtooth',vol:0.4,f2:30,attack:0.3,lp:300}); noise(1.6,{vol:0.35,type:'lowpass',f:700,f2:180,attack:0.05}); },
   splash(x,z){ const d=sp(x,z)||master; noise(0.9,{vol:0.45,type:'lowpass',f:2200,f2:300,dest:d}); },
   creak(){ tone(90+Math.random()*40,0.5,{type:'sawtooth',vol:0.04,f2:70,lp:500,attack:0.1}); },
+  growl(x,z){ const d=sp(x,z); if(!d) return; [70,88,104].forEach((f,k)=>tone(f,0.8,{type:'sawtooth',vol:0.16,f2:f*0.75,attack:0.08,lp:520,delay:k*0.09,dest:d})); },
+  screech(x,z){ const d=sp(x,z); if(!d) return; tone(520,0.5,{type:'sawtooth',vol:0.12,f2:230,attack:0.04,lp:1600,dest:d}); noise(0.4,{vol:0.1,f:2400,f2:900,q:2,dest:d}); },
+  flames(x,z){ const d=sp(x,z)||master; noise(2.1,{vol:0.5,type:'lowpass',f:900,f2:500,attack:0.15,dest:d}); },
+  twang(){ tone(210,0.16,{type:'triangle',vol:0.3,f2:120}); noise(0.12,{vol:0.12,f:1800,f2:4000}); },
   bellow(x,z){ const d=sp(x,z); if(!d) return; tone(120,0.9,{type:'sawtooth',vol:0.35,f2:62,attack:0.08,lp:480,dest:d}); },
   visor(x,z){ const d=sp(x,z); if(!d) return; [880,1400].forEach((f,k)=>tone(f,0.12,{vol:0.05,delay:k*0.05,dest:d})); },
   sizzle(){ noise(0.35, {vol:0.3, type:'highpass', f:3200, f2:5200}); },
@@ -428,9 +483,10 @@ const S = {
 let level, grid, rooms, startRoom, bossRoom, gate, exitTile, flow, explored, props, torches;
 let monsters = [], pickups = [], particles = [], debris = [];
 let warden = null, bossActive = false, won = false, slamRing = null, exitLight = null;
+let arrows = [], pet = null, smokeT = 0;
 let celldoor = null, guardRoom = null, projectiles = [], fistWarned = false, introPending = true;
 let ladderTop = null, ladderRoom = null, ladders = [], tracers = [], serpent = null, seaT = 8, serpentSeen = false, deckSeen = false, climbing = false;
-const monSound = m => ({skeleton:S.rattle, guard:S.rattle, zombie:S.groan, spider:S.chitter, snake:S.hiss, mummy:S.moan, windlord:S.wind, pirate:S.shout, zombiepirate:S.groan, magmaskeleton:S.rattle, magmazombie:S.groan, minotaur:S.bellow, knight:S.visor})[m.type];
+const monSound = m => ({skeleton:S.rattle, guard:S.rattle, zombie:S.groan, spider:S.chitter, snake:S.hiss, mummy:S.moan, windlord:S.wind, pirate:S.shout, zombiepirate:S.groan, magmaskeleton:S.rattle, magmazombie:S.groan, minotaur:S.bellow, knight:S.visor, skeletonknight:S.rattle, zombieknight:S.groan, zombiedemon:S.groan, demon:S.screech, cerberus:S.growl, cyclops:S.shout, troll:S.groan})[m.type];
 // level 3 has two worlds you never see at once: the deck (rows 0-10) and below deck
 const zoneAt = (x, z) => levelNum === 3 && z < 11*TS ? 'deck' : 'below';
 const player = {};
@@ -506,7 +562,8 @@ function tryGen(){
     guardRoom = {x:6, y:cellY-2, w:5, h:5, kind:'guard'};
     rooms.push(startRoom, guardRoom);
   } else { startRoom = {x:ri(2,4), y:ri(2,4), w:3, h:3, kind:'start'}; rooms.push(startRoom); }
-  bossRoom = {w:9, h:9, kind:'boss'}; bossRoom.x = W - bossRoom.w - 6; bossRoom.y = H - bossRoom.h - ri(4,10); rooms.push(bossRoom);
+  const bs = levelNum === 5 ? 11 : 9; // the dragon needs room
+  bossRoom = {w:bs, h:bs, kind:'boss'}; bossRoom.x = W - bossRoom.w - 6; bossRoom.y = H - bossRoom.h - ri(4,10); rooms.push(bossRoom);
   let tries = 0;
   while (rooms.length < 15 && tries++ < 600){
     const r = {w:ri(4,8), h:ri(4,7), kind:'room'}; r.x = ri(2, W-r.w-3); r.y = ri(2, H-r.h-3);
@@ -554,6 +611,8 @@ function bfs(si, sj, out){
   }
 }
 
+const HALL_H = 7.6, SMOKE = new THREE.Color(0x4a4643); let smokeK = 0;
+const inBoss = (i, j) => i >= bossRoom.x && i < bossRoom.x+bossRoom.w && j >= bossRoom.y && j < bossRoom.y+bossRoom.h;
 // is tile (i,j) of room r beside an opening in its wall? Nothing solid may stand there, or it could plug the way through
 function byOpening(r, i, j){
   for (let dj=-1;dj<=1;dj++) for (let di=-1;di<=1;di++){
@@ -572,7 +631,7 @@ function buildLevel(carry){
   bossActive = false; won = false; warden = null; projectiles = []; fistWarned = false; introPending = true;
   ladders = []; tracers = []; serpent = null; seaT = 8; serpentSeen = false; deckSeen = false; climbing = false;
   if (levelNum !== 3){ ladderTop = null; ladderRoom = null; }
-  const L = LV(), temple = levelNum === 2, ship = levelNum === 3, volcano = levelNum === 4;
+  const L = LV(), temple = levelNum === 2, ship = levelNum === 3, volcano = levelNum === 4, castle = levelNum === 5;
   scene.fog.color.setHex(L.fog); scene.background.setHex(L.fog); ambient.color.setHex(L.ambient); ambient.intensity = L.ambientI;
   document.querySelector('#boss .name').textContent = L.bossName;
   $('boss').style.display = 'none'; $('log').innerHTML = '';
@@ -584,16 +643,22 @@ function buildLevel(carry){
     if (grid[j][i]) (roofed(grid[j][i]) ? floors : deckFloors).push([i,j]);
     else { let n = false; for (let dj=-1;dj<=1;dj++) for (let di=-1;di<=1;di++){ const a=i+di,b=j+dj; if (a>=0&&b>=0&&a<W&&b<H&&roofed(grid[b][a])) n = true; } if (n) walls.push([i,j]); }
   }
-  const tFloor = volcano ? volcFloor.map : ship ? shipFloorTex : temple ? templeFloorTex : floorTex, tCeil = volcano ? volcFloor.map : ship ? shipCeilTex : temple ? templeCeilTex : ceilTex, tWall = volcano ? volcWall.map : ship ? shipWallTex : temple ? templeWallTex : wallTex;
+  const tFloor = castle ? castleFloorTex : volcano ? volcFloor.map : ship ? shipFloorTex : temple ? templeFloorTex : floorTex, tCeil = volcano ? volcFloor.map : ship ? shipCeilTex : temple ? templeCeilTex : ceilTex, tWall = castle ? castleWallTex : volcano ? volcWall.map : ship ? shipWallTex : temple ? templeWallTex : wallTex;
   const dummy = new THREE.Object3D();
   const fm = new THREE.InstancedMesh(new THREE.PlaneGeometry(TS,TS), M(0xffffff,{map:tFloor, bumpMap:tFloor, bumpScale:2, ...(volcano ? {emissive:0xffffff, emissiveMap:volcFloor.glow, emissiveIntensity:0.9} : {})}), floors.length);
   const cm = new THREE.InstancedMesh(new THREE.PlaneGeometry(TS,TS), M(0xffffff,{map:tCeil}), floors.length);
   floors.forEach(([i,j],k) => {
     dummy.position.set(wx(i), 0, wx(j)); dummy.rotation.set(-Math.PI/2, 0, 0); dummy.updateMatrix(); fm.setMatrixAt(k, dummy.matrix);
-    dummy.position.y = WALL_H; dummy.rotation.set(Math.PI/2, 0, 0); dummy.updateMatrix(); cm.setMatrixAt(k, dummy.matrix);
+    dummy.position.y = castle && inBoss(i, j) ? HALL_H : WALL_H; dummy.rotation.set(Math.PI/2, 0, 0); dummy.updateMatrix(); cm.setMatrixAt(k, dummy.matrix);
   });
   const wm = new THREE.InstancedMesh(new THREE.BoxGeometry(TS, WALL_H, TS), M(0xffffff,{map:tWall, bumpMap:tWall, bumpScale:3, ...(volcano ? {emissive:0xffffff, emissiveMap:volcWall.glow, emissiveIntensity:1.1} : {})}), walls.length);
   walls.forEach(([i,j],k) => { dummy.position.set(wx(i), WALL_H/2, wx(j)); dummy.rotation.set(0,0,0); dummy.updateMatrix(); wm.setMatrixAt(k, dummy.matrix); });
+  if (castle){ // the dragon's hall is much taller: carry its walls up above the doorways
+    const ring = []; for (let j=bossRoom.y-1;j<=bossRoom.y+bossRoom.h;j++) for (let i=bossRoom.x-1;i<=bossRoom.x+bossRoom.w;i++) if (!inBoss(i, j)) ring.push([i,j]);
+    const um = new THREE.InstancedMesh(new THREE.BoxGeometry(TS, HALL_H-WALL_H, TS), M(0xffffff, {map:tWall, bumpMap:tWall, bumpScale:3}), ring.length);
+    ring.forEach(([i,j],k) => { dummy.position.set(wx(i), (HALL_H+WALL_H)/2, wx(j)); dummy.rotation.set(0,0,0); dummy.updateMatrix(); um.setMatrixAt(k, dummy.matrix); });
+    level.add(um);
+  }
   fm.userData.zone = cm.userData.zone = wm.userData.zone = 'below';
   level.add(fm, cm, wm);
 
@@ -622,6 +687,15 @@ function buildLevel(carry){
     torches.push({i, j, x: x - di*0.3, z: z - dj*0.3, f1, f2, ph: rnd()*10});
   }
 
+  if (castle){ // banners between the torches
+    const up = [], bm = new THREE.MeshStandardMaterial({map:bannerTex, roughness:1, side:THREE.DoubleSide}), far = (a, i, j, n) => a.every(t => Math.max(Math.abs(t.i-i), Math.abs(t.j-j)) >= n);
+    for (const [i,j,di,dj] of cands){
+      if (grid[j][i] !== 1 || i <= 5 || (j === gate.j && i >= gate.i-1) || !far(torches, i, j, 2) || !far(up, i, j, 4)) continue;
+      const hall = inBoss(i, j), b = new THREE.Mesh(new THREE.PlaneGeometry(hall ? 1.5 : 0.9, hall ? 3.4 : 1.7), bm);
+      b.position.set(wx(i) + di*(TS/2-0.03), hall ? 4.6 : 1.95, wx(j) + dj*(TS/2-0.03)); b.rotation.y = Math.atan2(-di, -dj); level.add(b); up.push({i, j});
+    }
+  }
+
   // props: barrels, crates, bone piles, chains, straw
   const bone = M(0xd9d2bd,{roughness:0.7}), woodM = M(0x5a3d22), band = M(0x333336,{metalness:0.5});
   const sand = M(0xc8a878, {roughness:0.85}), terracotta = M(0xa0582d, {roughness:0.7}), goldM = M(0xc9a040, {metalness:0.6, roughness:0.35});
@@ -644,6 +718,42 @@ function buildLevel(carry){
     if (r.kind === 'guard'){
       if (ship || !byOpening(r, r.x+r.w-1, r.y)) brazier(wx(r.x+r.w-1)+0.4, wx(r.y)-0.4);
       if (ship || !byOpening(r, r.x+r.w-1, r.y+r.h-1)) brazier(wx(r.x+r.w-1)+0.4, wx(r.y+r.h-1)+0.4);
+      continue;
+    }
+    if (castle && r.kind !== 'start'){
+      const hall = r.kind === 'boss', big = r.w >= 5 && r.h >= 5, stone = M(0x8a8c94, {roughness:0.85}), o = hall ? 2 : 1, ph = hall ? HALL_H : WALL_H, pr = hall ? 0.6 : 0.32;
+      if (big) for (const [i,j] of [[r.x+o,r.y+o],[r.x+r.w-1-o,r.y+o],[r.x+o,r.y+r.h-1-o],[r.x+r.w-1-o,r.y+r.h-1-o]]){
+        const g = new THREE.Group(); g.position.set(wx(i), 0, wx(j));
+        const c = cyl(pr*0.92, pr, ph, stone, 12); c.position.y = ph/2; g.add(c);
+        for (const y of [0.12, ph-0.12]){ const b = box(pr*2.5, 0.24, pr*2.5, stone); b.position.y = y; g.add(b); }
+        level.add(g); props.push({x:wx(i), z:wx(j), r:hall ? 0.7 : 0.42});
+      }
+      if (big){ // a red carpet down the middle
+        const cw = (r.w-1.6)*TS, cp = new THREE.Mesh(new THREE.PlaneGeometry(cw, 1.5), M(0x7a1a1e, {roughness:1})); cp.rotation.x = -Math.PI/2; cp.position.set((r.x + r.w/2)*TS, 0.012, wx(r.cy)); level.add(cp);
+        for (const s of [-1,1]){ const e = new THREE.Mesh(new THREE.PlaneGeometry(cw, 0.1), M(0xc9a040)); e.rotation.x = -Math.PI/2; e.position.set((r.x + r.w/2)*TS, 0.016, wx(r.cy) + s*0.7); level.add(e); }
+      }
+      if (hall) for (const [i,j,di,dj] of [[r.x,r.y,-1,-1],[r.x+r.w-1,r.y,1,-1],[r.x,r.y+r.h-1,-1,1],[r.x+r.w-1,r.y+r.h-1,1,1]]){
+        if (byOpening(r, i, j)) continue;
+        const x = wx(i) + di*0.2, z = wx(j) + dj*0.2, g = new THREE.Group(); g.position.set(x, 0, z); // the hoard
+        const heap = sph(0.8, goldM, 14, 8); heap.scale.y = 0.5; g.add(heap);
+        for (let k=0;k<22;k++){ const a = rnd()*6.28, q = 0.3 + rnd()*0.75, c = cyl(0.06, 0.06, 0.02, goldM, 8); c.position.set(Math.cos(a)*q, Math.max(0.02, 0.4*(1 - q*q/0.64)) + 0.02, Math.sin(a)*q); c.rotation.set(rnd(), 0, rnd()); g.add(c); }
+        const f1 = glowSprite(0xffc040, 0.9, 0.5), f2 = glowSprite(0xffe090, 0.4, 0.5); f1.position.y = f2.position.y = 0.6; g.add(f1, f2);
+        level.add(g); props.push({x, z, r:0.8, h:0.6}); torches.push({i, j, x, z, f1, f2, ph:rnd()*10, big:true});
+      }
+      for (let k=0, n=hall ? 0 : ri(1,3); k<n; k++){ // barrels and suits of armor along the walls
+        const side = ri(0,3), i = side===0 ? r.x : side===1 ? r.x+r.w-1 : ri(r.x+1, r.x+r.w-2), j = side===2 ? r.y : side===3 ? r.y+r.h-1 : ri(r.y+1, r.y+r.h-2);
+        if (byOpening(r, i, j)) continue;
+        const x = wx(i) + (side===0?-0.55:side===1?0.55:0), z = wx(j) + (side===2?-0.55:side===3?0.55:0), g = new THREE.Group(); g.position.set(x, 0, z);
+        if (rnd() < 0.55){
+          const st = cyl(0.03, 0.2, 1.0, woodM, 8); st.position.y = 0.5; g.add(st);
+          const a = makeWeaponMesh('armor'); a.scale.setScalar(1.15); a.position.y = 0.95; g.add(a);
+          g.rotation.y = [Math.PI/2, -Math.PI/2, 0, Math.PI][side];
+        } else {
+          const b = cyl(0.34, 0.31, 0.9, woodM, 12); b.position.y = 0.45; g.add(b);
+          for (const y of [0.2, 0.7]){ const t = new THREE.Mesh(new THREE.TorusGeometry(0.335, 0.02, 4, 16), band); t.rotation.x = Math.PI/2; t.position.y = y; g.add(t); }
+        }
+        level.add(g); props.push({x, z, r:0.35, h:1.1});
+      }
       continue;
     }
     if (volcano && r.kind !== 'start'){
@@ -786,7 +896,7 @@ function buildLevel(carry){
     if (r.kind === 'start') continue;
     if (r.kind === 'guard'){
       for (const s of [-1, 1]){
-        const g = spawnMonster('guard', 6, celldoor.j);
+        const g = spawnMonster(castle ? 'skeletonknight' : 'guard', 6, celldoor.j);
         g.x = celldoor.x + 0.8; g.z = wx(celldoor.j) + s*0.6; g.yaw = -Math.PI/2;
         g.post = {x:g.x, z:g.z, yaw:-Math.PI/2};
         if (s > 0){ g.hasKey = true; const k = makeWeaponMesh('key'); k.scale.setScalar(0.45); k.position.set(0.19, 0.02, 0.1); g.P.torso.add(k); }
@@ -794,7 +904,7 @@ function buildLevel(carry){
       continue;
     }
     if (r.kind === 'boss'){
-      warden = spawnMonster(L.boss, gate.i-2, gate.j); warden.yaw = -Math.PI/2;
+      warden = spawnMonster(L.boss, gate.i-(castle ? 4 : 2), gate.j); warden.yaw = -Math.PI/2;
       continue;
     }
     const d = depth(r.cx, r.cy);
@@ -814,12 +924,18 @@ function buildLevel(carry){
     warden = spawnMonster('captain', 8, 5); warden.x = wx(8); warden.z = 6*TS; warden.yaw = Math.PI/2;
     // the deck belongs to the captain and the sea monster alone
   }
-  if (levelNum >= 2){
+  if (levelNum >= 2 && !castle){
     const deep = rooms.filter(r => r.kind === 'room').sort((a,b) => fromStart[b.cx+b.cy*W] - fromStart[a.cx+a.cy*W]).slice(0, 3);
     for (let k=0;k<4;k++){ const r = deep[k % deep.length]; spawnMonster('windlord', ri(r.x, r.x+r.w-1), ri(r.y, r.y+r.h-1)); }
   }
-  // two groups of knights in the volcano, 3 to 10 strong, each in its own roomy room away from the cell
-  if (volcano){
+  // Cerberus lies well into the castle; at least three zombie demons, and so his meat, come before him
+  if (castle){
+    const byD = rooms.filter(r => r.kind === 'room').sort((a,b) => fromStart[a.cx+a.cy*W] - fromStart[b.cx+b.cy*W]), at = f => byD[Math.floor(f*(byD.length-1))];
+    spawnMonster('cerberus', at(0.65).cx, at(0.65).cy);
+    for (const f of [0.2, 0.35, 0.5]) spawnMonster('zombiedemon', ri(at(f).x+1, at(f).x+at(f).w-2), ri(at(f).y+1, at(f).y+at(f).h-2));
+  }
+  // two groups of knights in the volcano and the castle, 3 to 10 strong, each in its own roomy room away from the cell
+  if (volcano || castle){
     const kr = rooms.filter(r => r.kind === 'room' && fromStart[r.cx+r.cy*W] > 12).sort((a,b) => b.w*b.h - a.w*a.h).slice(0, 5);
     for (let k=0;k<2 && kr.length;k++){
       const r = kr.splice(Math.floor(rnd()*kr.length), 1)[0], n = ri(3, 10);
@@ -839,9 +955,10 @@ function buildLevel(carry){
   const ordered = rooms.filter(r => r.kind === 'room').sort((a,b) => fromStart[a.cx+a.cy*W] - fromStart[b.cx+b.cy*W]);
   ordered.forEach((r, idx) => {
     const spot1 = () => [wx(ri(r.x, r.x+r.w-1)) + rnd()-0.5, wx(ri(r.y, r.y+r.h-1)) + rnd()-0.5];
-    const spot = () => { let q = spot1(); if (volcano) for (let t=0; t<20 && props.some(p => Math.hypot(p.x-q[0], p.z-q[1]) < p.r + 0.3); t++) q = spot1(); return q; }; // never inside a lava pool
+    const spot = () => { let q = spot1(); if (volcano || castle) for (let t=0; t<20 && props.some(p => Math.hypot(p.x-q[0], p.z-q[1]) < p.r + 0.3); t++) q = spot1(); return q; }; // never inside a lava pool
+    if (castle && (idx === 1 || idx === 4)) spawnPickup(idx === 1 ? 'bow' : 'crossbow', ...spot());
     if (idx === 0 || rnd() < 0.4){
-      const tbl = idx === 0 ? ['club'] : ['dagger','club','club','axe','axe','mace','mace','sword','spear'];
+      const tbl = idx === 0 ? ['club'] : ['dagger','club','club','axe','axe','mace','mace','sword','spear', ...(castle ? ['bow','bow','crossbow','crossbow'] : [])];
       spawnPickup(tbl[Math.floor(rnd()*tbl.length)], ...spot());
     }
     if (rnd() < 0.5) spawnPickup('potion', ...spot());
@@ -852,7 +969,8 @@ function buildLevel(carry){
   const keep = carry ? {kills:player.kills, time:player.time} : {kills:0, time:0};
   Object.assign(player, {x:wx(startRoom.cx), z:wx(startRoom.cy), yaw:0, pitch:0, hp:100, maxHp:100, stamina:1,
     weapons:['fists'], cur:0, shield:false, blocking:false, potions:0, atkT:-1, cd:0, struck:false, poison:0,
-    hurtT:0, shake:0, bob:0, stepT:0, dead:false, kills:keep.kills, time:keep.time, switchT:0, kx:0, kz:0, airT:0, rockPower:false, rockCd:0, zone:'below', armor:false, hotSaid:false, knightSaid:false});
+    hurtT:0, shake:0, bob:0, stepT:0, dead:false, kills:keep.kills, time:keep.time, switchT:0, kx:0, kz:0, airT:0, rockPower:false, rockCd:0, zone:'below', armor:false, hotSaid:false, knightSaid:false, meat:0, dogSaid:false});
+  arrows = []; pet = null; smokeT = 0; smokeK = 0;
   // face the way out of the cell
   player.yaw = celldoor ? -Math.PI/2 : Math.atan2(-(startRoom.cx > W/2 ? -1 : 1), -(startRoom.cy > H/2 ? -1 : 1));
   slotsDirty = true;
@@ -865,7 +983,7 @@ function applyZone(){
   const zn = player.zone || 'below';
   for (const o of level.children){ if (o.userData.skipZone) continue; o.visible = (o.userData.zone || zoneAt(o.position.x, o.position.z)) === zn; }
   const deck = levelNum === 3 && zn === 'deck', L = LV(), c = deck ? L.sky : L.fog;
-  scene.fog.color.setHex(c); scene.background.setHex(c); scene.fog.density = deck ? 0.011 : 0.075;
+  scene.fog.color.setHex(c); scene.background.setHex(c); scene.fog.density = deck ? 0.011 : L.density || 0.075;
   sun.intensity = deck ? 2.0 : 0; hemi.intensity = deck ? 1.1 : 0; ambient.intensity = deck ? 0.3 : L.ambientI;
 }
 function buildLadderBelow(x, z){
@@ -985,14 +1103,38 @@ function shotStop(x, z, ux, uz, max){
   }
   return max;
 }
+function shootArrow(w){
+  const dir = new THREE.Vector3(); camera.getWorldDirection(dir); S.twang();
+  const g = makeArrow(), p = camera.position; level.add(g);
+  arrows.push({g, x:p.x + dir.x*0.4, y:p.y - 0.06 + dir.y*0.4, z:p.z + dir.z*0.4, vx:dir.x*w.arrow.speed, vy:dir.y*w.arrow.speed + 0.3, vz:dir.z*w.arrow.speed, drop:w.arrow.drop, dmg:w.dmg, t:0, stuck:false});
+}
+function updateArrows(dt){
+  for (const a of arrows.slice()){
+    a.t += dt;
+    const n = a.stuck ? 0 : Math.max(1, Math.ceil(Math.hypot(a.vx, a.vy, a.vz)*dt/0.2)), q = dt/n;
+    for (let k=0;k<n;k++){
+      a.vy -= a.drop*q; a.x += a.vx*q; a.y += a.vy*q; a.z += a.vz*q;
+      if (a.by && !player.dead && a.y < 1.9 && Math.hypot(player.x - a.x, player.z - a.z) < PR + 0.1){ hurtPlayer(a.dmg, {x:a.x - a.vx, z:a.z - a.vz}); a.t = 99; break; }
+      const m = monsters.find(m => !m.dead && (a.by ? m !== a.by && (m.tamed || m.type === 'knight' || m === a.by.foe) : !m.tamed) && m.zone === player.zone && Math.hypot(m.x - a.x, m.z - a.z) < m.def.radius + 0.12 && a.y > m.y - 0.1 && a.y < m.y + m.def.height + 0.2);
+      if (m){
+        damageMonster(m, a.dmg*(0.9 + Math.random()*0.2), {bullet:true, by:a.by}); a.t = 99; if (a.by) break;
+        $('cross').classList.add('hit'); setTimeout(() => $('cross').classList.remove('hit'), 120); break;
+      }
+      if (a.y < 0.02 || a.y > HALL_H || solid(Math.floor(a.x/TS), Math.floor(a.z/TS)) || props.some(p => a.y < (p.h || 9) && Math.hypot(p.x - a.x, p.z - a.z) < p.r - 0.05)){ a.stuck = true; a.t = 0; S.whiff(); break; }
+    }
+    a.g.position.set(a.x, a.y, a.z); if (!a.stuck) a.g.lookAt(a.x + a.vx, a.y + a.vy, a.z + a.vz);
+    if (a.t > (a.stuck ? 8 : 5)){ level.remove(a.g); arrows.splice(arrows.indexOf(a), 1); }
+  }
+}
 function shootPlayer(w){
+  if (w.arrow) return shootArrow(w);
   const fx = -Math.sin(player.yaw), fz = -Math.cos(player.yaw), dir = new THREE.Vector3(); camera.getWorldDirection(dir);
   S.gunshot(); player.shake = Math.max(player.shake, 0.12);
   const mx = camera.position.x + dir.x*0.7, my = camera.position.y + dir.y*0.7 - 0.12, mz = camera.position.z + dir.z*0.7;
   for (let k=0;k<6;k++) particle(mx, my, mz, dir.x*2 + (Math.random()-.5), dir.y*2 + Math.random()*0.5, dir.z*2 + (Math.random()-.5), 0.12, 0.12, 0xffd070, true, 0);
   let bd = shotStop(player.x, player.z, fx, fz, w.reach), best = null;
   for (const m of monsters){
-    if (m.dead || m.zone !== player.zone) continue;
+    if (m.dead || m.tamed || m.zone !== player.zone) continue;
     const dx = m.x - player.x, dz = m.z - player.z, d = Math.hypot(dx, dz);
     if (d > bd + m.def.radius) continue;
     const ang = Math.acos(clamp((dx*fx + dz*fz)/(d||1), -1, 1));
@@ -1124,6 +1266,15 @@ function buildSkeleton(opts={}){
     for (const s of [-1,1]){ const pd = box(0.16, 0.08, 0.22, plate); pd.position.set(s*0.24, 0.62, 0); P.torso.add(pd); }
     const helm = box(0.28, 0.14, 0.3, plate); helm.position.y = 0.25; P.head.add(helm);
     const nose = box(0.04, 0.1, 0.02, plate); nose.position.set(0, 0.16, 0.15); P.head.add(nose);
+    if (opts.knight){ // a skeleton in what was once a knight's full harness
+      const cloth = M(0x5a1418), tb = box(0.24, 0.62, 0.02, cloth); tb.position.set(0, 0.14, 0.18); P.torso.add(tb);
+      const pl = box(0.05, 0.16, 0.3, cloth); pl.position.set(0, 0.4, -0.03); P.head.add(pl);
+      for (const s of [-1,1]){
+        const cheek = box(0.03, 0.2, 0.2, plate); cheek.position.set(s*0.135, 0.1, 0.04); P.head.add(cheek);
+        const gr = box(0.14, 0.36, 0.15, plate); gr.position.y = -0.62; P[s<0?'legL':'legR'].add(gr);
+        const br = box(0.12, 0.24, 0.12, plate); br.position.y = -0.5; P[s<0?'armL':'armR'].add(br);
+      }
+    }
   }
   return {g, P};
 }
@@ -1158,6 +1309,135 @@ function buildWindlord(){
   const tm = new THREE.MeshBasicMaterial({color:0xff2a10, transparent:true, opacity:0.4, blending:THREE.AdditiveBlending, depthWrite:false, side:THREE.DoubleSide});
   for (let k=0;k<6;k++){ const ring = new THREE.Mesh(new THREE.TorusGeometry(0.22 + k*0.1, 0.025 + k*0.004, 4, 20, Math.PI*1.4), tm); ring.rotation.x = Math.PI/2; ring.position.y = 0.12 + k*0.3; ring.rotation.z = k*1.1; tor.add(ring); }
   const rock = new THREE.Mesh(new THREE.DodecahedronGeometry(0.16), M(0x6a4a30, {emissive:0x501000})); rock.visible = false; rock.position.y = 1.85; g.add(rock); P.rock = rock;
+  return {g, P};
+}
+// a plain two-legged body to dress up
+function biped(skin, body, legs, o={}){
+  const g = new THREE.Group(), P = {}, inner = new THREE.Group(); inner.scale.setScalar(o.scale || 1); g.add(inner);
+  const w = o.w || 0.46, at = o.arm || 0.12;
+  for (const s of [-1,1]){ const leg = limb(0.92, o.leg || 0.15, legs); leg.position.set(s*(w*0.27), 0.92, 0); inner.add(leg); P[s<0?'legL':'legR'] = leg; const ft = box((o.leg||0.15)*1.15, 0.08, 0.26, legs); ft.position.set(0, -0.88, 0.05); leg.add(ft); }
+  const torso = new THREE.Group(); torso.position.y = 0.92; inner.add(torso); P.torso = torso;
+  const b = box(w, 0.62, o.d || 0.28, body); b.position.y = 0.33; torso.add(b);
+  const head = new THREE.Group(); head.position.y = 0.67; torso.add(head); P.head = head;
+  const hs = o.head || 0.29, h = box(hs, hs*1.08, hs, skin); h.position.y = hs*0.55; head.add(h);
+  for (const s of [-1,1]){ const arm = limb(0.68, at, o.sleeve || skin); arm.position.set(s*(w/2 + at/2 + 0.02), 0.58, 0); torso.add(arm); P[s<0?'armL':'armR'] = arm; const hd = box(at*1.15, 0.12, at*1.15, skin); hd.position.y = -0.7; arm.add(hd); }
+  if (o.weapon){ const wp = makeWeaponMesh(o.weapon); wp.position.y = -0.7; wp.rotation.x = Math.PI/2; if (o.wscale) wp.scale.setScalar(o.wscale); P.armR.add(wp); P.weapon = wp; }
+  return {g, P};
+}
+function eyes(head, color, y, z, dx, sz=0.05){ for (const s of [-1,1]){ const e = box(sz, sz*0.7, 0.02, B(color)); e.position.set(s*dx, y, z); head.add(e); } }
+const wingShape = new THREE.Shape(); [[0,0],[0.45,0.5],[1.15,0.38],[0.92,0.02],[0.68,0.08],[0.5,-0.36],[0.3,-0.12],[0,-0.32]].forEach(([a,b],i) => i ? wingShape.lineTo(a,b) : wingShape.moveTo(a,b));
+function makeWing(color, bone, side, size){
+  const g = new THREE.Group(), m = new THREE.Mesh(new THREE.ShapeGeometry(wingShape), new THREE.MeshStandardMaterial({color, side:THREE.DoubleSide, roughness:0.8})); g.add(m);
+  for (const [a,b] of [[[0,0],[0.45,0.5]],[[0.45,0.5],[1.15,0.38]],[[0.45,0.5],[0.5,-0.36]]]){ const l = Math.hypot(b[0]-a[0], b[1]-a[1]), r = box(l, 0.03, 0.03, bone); r.position.set((a[0]+b[0])/2, (a[1]+b[1])/2, 0); r.rotation.z = Math.atan2(b[1]-a[1], b[0]-a[0]); g.add(r); }
+  g.scale.set(side*size, size, size); return g;
+}
+function buildZombieKnight(){
+  const skin = M(0x6f8f5a), rust = M(0x7a5a48, {metalness:0.35, roughness:0.6}), mail = M(0x4a463f);
+  const r = biped(skin, rust, mail, {w:0.5, d:0.3, arm:0.13, sleeve:mail, weapon:'axe'}), P = r.P;
+  const helm = box(0.32, 0.17, 0.32, rust); helm.position.set(0, 0.28, 0); P.head.add(helm);
+  const guard = box(0.04, 0.12, 0.02, rust); guard.position.set(0, 0.16, 0.165); P.head.add(guard);
+  eyes(P.head, 0xd8ff40, 0.17, 0.15, 0.075);
+  const mo = box(0.14, 0.04, 0.02, B(0x200a08)); mo.position.set(0, 0.05, 0.148); P.head.add(mo);
+  const hole = box(0.16, 0.17, 0.02, skin); hole.position.set(0.1, 0.22, 0.146); P.torso.add(hole);
+  const pd = box(0.24, 0.13, 0.27, rust); pd.position.set(-0.33, 0.62, 0); P.torso.add(pd); // the other one is long gone
+  for (const k of ['legL','legR']){ const gr = box(0.18, 0.32, 0.19, rust); gr.position.y = -0.6; P[k].add(gr); }
+  return r;
+}
+function buildDemon(zombie){
+  zombie = zombie === true;
+  const skin = M(zombie ? 0x5f7048 : 0x9a1c14, {roughness:0.7}), dark = M(zombie ? 0x36402a : 0x4a0c0a), horn = M(zombie ? 0x8a8068 : 0x1a1210);
+  const held = zombie ? 'axe' : Math.random() < 0.5 ? 'crossbow' : 'sword';
+  const r = biped(skin, skin, dark, {w:0.52, d:0.3, arm:0.14, leg:0.17, scale:1.08, weapon:held}), P = r.P;
+  if (!zombie){
+    P.held = held; if (held === 'crossbow') P.weapon.rotation.x = Math.PI; // in line with the arm, so raising the arm aims it
+    const sh = makeWeaponMesh('shield'); sh.position.set(-0.3, 0.32, 0.7); P.torso.add(sh); P.shield = sh;
+  }
+  eyes(P.head, zombie ? 0xd8ff40 : 0xffd020, 0.19, 0.148, 0.075, 0.06);
+  for (const s of [-1,1]){
+    const L = zombie && s > 0 ? 0.1 : 0.32, h = new THREE.Mesh(new THREE.ConeGeometry(0.045, L, 6), horn); h.position.set(s*0.12, 0.3 + L/2, 0); h.rotation.z = -s*0.35; P.head.add(h);
+    for (let k=-1;k<=1;k++){ const c = new THREE.Mesh(new THREE.ConeGeometry(0.02, 0.13, 4), horn); c.rotation.x = Math.PI; c.position.set(k*0.045, -0.82, 0.02); P[s<0?'armL':'armR'].add(c); }
+    if (!(zombie && s > 0)){ const w = makeWing(zombie ? 0x3e4630 : 0x5a0e0c, dark, s, 0.85); w.position.set(s*0.12, 0.5, -0.17); w.rotation.y = s*0.35; P.torso.add(w); P[s<0?'wingL':'wingR'] = w; }
+  }
+  if (zombie){ for (let k=0;k<3;k++){ const rb = box(0.26, 0.03, 0.02, M(0xd9d2bd)); rb.position.set(0, 0.2 + k*0.09, 0.152); P.torso.add(rb); } }
+  else { const mo = box(0.15, 0.03, 0.02, B(0xffa020)); mo.position.set(0, 0.07, 0.148); P.head.add(mo); }
+  const cl = box(0.4, 0.26, 0.31, M(0x1c1412)); cl.position.y = -0.05; P.torso.add(cl);
+  for (let k=0;k<4;k++){ const t = box(0.07 - k*0.012, 0.07 - k*0.012, 0.22, skin); t.position.set(0, 0.0 - k*0.07, -0.22 - k*0.17); t.rotation.x = -0.35; P.torso.add(t); }
+  return r;
+}
+function buildCyclops(){
+  const skin = M(0xc09a6a), r = biped(skin, skin, M(0x5a4028), {w:0.56, d:0.34, arm:0.15, leg:0.18, head:0.34, scale:0.72, weapon:'club', wscale:1.2}), P = r.P;
+  const e = sph(0.1, M(0xf4f0e4)); e.position.set(0, 0.22, 0.13); P.head.add(e); const ir = sph(0.05, B(0x2a6ad0)); ir.position.set(0, 0.22, 0.2); P.head.add(ir); const pu = sph(0.024, B(0x000000)); pu.position.set(0, 0.22, 0.236); P.head.add(pu);
+  const br = box(0.26, 0.05, 0.08, M(0x3a2818)); br.position.set(0, 0.335, 0.16); P.head.add(br);
+  const mo = box(0.18, 0.03, 0.02, B(0x301410)); mo.position.set(0, 0.06, 0.172); P.head.add(mo);
+  const hn = new THREE.Mesh(new THREE.ConeGeometry(0.05, 0.16, 6), M(0xe8dcc0)); hn.position.y = 0.45; P.head.add(hn);
+  const st = box(0.12, 0.66, 0.36, M(0x6a4a2a)); st.position.set(0, 0.33, 0.002); st.rotation.z = 0.5; P.torso.add(st);
+  return r;
+}
+function buildTroll(){
+  const skin = M(0x6d8058, {roughness:0.95}), moss = M(0x3c4a2c), r = biped(skin, skin, moss, {w:0.6, d:0.38, arm:0.17, leg:0.19, head:0.31, scale:0.76, weapon:'club', wscale:1.2}), P = r.P;
+  eyes(P.head, 0xffb020, 0.22, 0.158, 0.075, 0.045);
+  const n = box(0.09, 0.1, 0.22, skin); n.position.set(0, 0.13, 0.24); n.rotation.x = 0.35; P.head.add(n);
+  const hair = box(0.33, 0.09, 0.33, moss); hair.position.y = 0.36; P.head.add(hair);
+  for (const s of [-1,1]){
+    const ear = new THREE.Mesh(new THREE.ConeGeometry(0.05, 0.24, 5), skin); ear.rotation.z = -s*1.3; ear.position.set(s*0.25, 0.2, 0); P.head.add(ear);
+    const tk = new THREE.Mesh(new THREE.ConeGeometry(0.022, 0.1, 5), M(0xe8dcc0)); tk.position.set(s*0.08, 0.07, 0.165); P.head.add(tk);
+  }
+  const bl = sph(0.27, skin); bl.scale.set(1, 0.8, 0.8); bl.position.set(0, 0.2, 0.08); P.torso.add(bl);
+  return r;
+}
+function buildCerberus(){
+  const g = new THREE.Group(), P = {heads:[], legs:[]};
+  const fur = M(0x241d1e, {roughness:0.95}), light = M(0x4a3630, {roughness:0.95}), tooth = M(0xf0ead8); P.eyeMat = B(0xff2a10); P.collar = M(0x55585f, {metalness:0.5, roughness:0.4});
+  const body = new THREE.Group(); body.position.y = 0.85; g.add(body); P.body = body;
+  const ch = box(0.66, 0.62, 0.62, fur); ch.position.z = 0.25; body.add(ch);
+  const hp = box(0.5, 0.48, 0.72, fur); hp.position.set(0, -0.03, -0.38); body.add(hp);
+  for (const [x,z] of [[-1,0.38],[1,0.38],[-1,-0.58],[1,-0.58]]){ const l = limb(0.72, 0.16, fur); l.position.set(x*0.22, -0.1, z); body.add(l); P.legs.push(l); const pw = box(0.2, 0.1, 0.26, light); pw.position.set(0, -0.7, 0.05); l.add(pw); }
+  [-1,0,1].forEach(s => {
+    const n = new THREE.Group(); n.position.set(s*0.22, 0.2, 0.5); n.rotation.y = s*0.55; body.add(n); P.heads.push(n);
+    const nk = box(0.2, 0.22, 0.42, fur); nk.position.set(0, 0.1, 0.14); nk.rotation.x = -0.5; n.add(nk);
+    const cl = box(0.25, 0.25, 0.07, P.collar); cl.position.set(0, 0.1, 0.12); cl.rotation.x = -0.5; n.add(cl);
+    const h = box(0.27, 0.25, 0.28, fur); h.position.set(0, 0.3, 0.38); n.add(h);
+    const sn = box(0.16, 0.12, 0.24, light); sn.position.set(0, 0.27, 0.62); n.add(sn);
+    const jw = box(0.14, 0.04, 0.22, light); jw.position.set(0, 0.17, 0.6); n.add(jw); n.userData.jaw = jw;
+    const ns = box(0.07, 0.05, 0.03, B(0x080606)); ns.position.set(0, 0.32, 0.745); n.add(ns);
+    for (const q of [-1,1]){
+      const e = box(0.05, 0.04, 0.02, P.eyeMat); e.position.set(q*0.075, 0.36, 0.525); n.add(e);
+      const er = new THREE.Mesh(new THREE.ConeGeometry(0.06, 0.18, 4), fur); er.position.set(q*0.1, 0.5, 0.33); n.add(er);
+      const t = new THREE.Mesh(new THREE.ConeGeometry(0.014, 0.07, 4), tooth); t.rotation.x = Math.PI; t.position.set(q*0.055, 0.2, 0.71); n.add(t);
+    }
+  });
+  const tl = new THREE.Group(); tl.position.set(0, 0.12, -0.72); body.add(tl); P.tail = tl;
+  const t1 = box(0.09, 0.09, 0.5, fur); t1.position.z = -0.24; tl.add(t1); tl.rotation.x = 0.5;
+  return {g, P};
+}
+function buildDragon(){
+  const g = new THREE.Group(), P = {neck:[], tail:[], legs:[]};
+  const red = M(0xa02414, {roughness:0.55}), dk = M(0x5a120c, {roughness:0.6}), bel = M(0xd8a050, {roughness:0.7}), horn = M(0x241c18), tooth = M(0xf0ead8);
+  const body = new THREE.Group(); body.position.y = 1.45; g.add(body); P.body = body;
+  const b1 = sph(0.85, red, 16, 12); b1.scale.set(0.95, 0.85, 1.45); body.add(b1);
+  const b2 = sph(0.72, bel, 14, 10); b2.scale.set(0.9, 0.85, 1.5); b2.position.set(0, -0.2, 0.08); body.add(b2);
+  for (let k=0;k<6;k++){ const c = new THREE.Mesh(new THREE.ConeGeometry(0.12, 0.38, 4), dk); c.position.set(0, 0.78 - Math.abs(k-2.5)*0.05, 0.85 - k*0.36); body.add(c); }
+  for (const [x,z] of [[-1,0.65],[1,0.65],[-1,-0.7],[1,-0.7]]){
+    const l = limb(1.25, 0.32, red); l.position.set(x*0.68, -0.15, z); body.add(l); P.legs.push(l);
+    const f = box(0.42, 0.16, 0.6, dk); f.position.set(0, -1.22, 0.12); l.add(f);
+    for (let k=-1;k<=1;k++){ const c = new THREE.Mesh(new THREE.ConeGeometry(0.05, 0.2, 5), horn); c.rotation.x = Math.PI/2; c.position.set(k*0.13, -1.25, 0.48); l.add(c); }
+  }
+  for (const s of [-1,1]){ const w = makeWing(0x7a1a10, dk, s, 2.7); w.position.set(s*0.45, 0.6, 0.15); w.rotation.y = s*0.45; body.add(w); P[s<0?'wingL':'wingR'] = w; }
+  for (let k=0;k<9;k++){ const s = sph(0.36 - k*0.016, k%2 ? red : dk, 10, 8); g.add(s); P.neck.push(s); }
+  const head = new THREE.Group(); g.add(head); P.head = head;
+  const sk = box(0.52, 0.42, 0.55, red); head.add(sk);
+  const sn = box(0.38, 0.24, 0.62, red); sn.position.set(0, -0.03, 0.55); head.add(sn);
+  const jaw = new THREE.Group(); jaw.position.set(0, -0.17, 0.15); head.add(jaw); P.jaw = jaw;
+  const jm = box(0.34, 0.1, 0.72, bel); jm.position.z = 0.34; jaw.add(jm);
+  for (const s of [-1,1]){
+    const e = box(0.02, 0.09, 0.14, B(0xffe040)); e.position.set(s*0.265, 0.08, 0.14); head.add(e);
+    const hn = new THREE.Mesh(new THREE.ConeGeometry(0.08, 0.6, 6), horn); hn.position.set(s*0.17, 0.32, -0.32); hn.rotation.x = -1.0; head.add(hn);
+    for (let k=0;k<4;k++){ const t = new THREE.Mesh(new THREE.ConeGeometry(0.03, 0.12, 4), tooth); t.rotation.x = Math.PI; t.position.set(s*0.16, -0.19, 0.8 - k*0.13); head.add(t); }
+  }
+  const fl = new THREE.PointLight(0xff7a20, 0, 14, 1.2); fl.position.set(0, -0.1, 1.2); head.add(fl); P.light = fl;
+  let parent = new THREE.Group(); parent.position.set(0, -0.05, -1.0); body.add(parent);
+  for (let k=0;k<9;k++){ const sz = 0.5 - k*0.05, seg = new THREE.Group(); seg.position.z = k ? -0.36 : 0; seg.rotation.x = k < 4 ? -0.1 : 0.06; parent.add(seg); const m = box(sz, sz*0.85, 0.42, k%2 ? dk : red); m.position.z = -0.18; seg.add(m); P.tail.push(seg); parent = seg; }
+  const sp = new THREE.Mesh(new THREE.ConeGeometry(0.16, 0.4, 4), dk); sp.rotation.x = -Math.PI/2; sp.position.z = -0.5; parent.add(sp);
   return {g, P};
 }
 function buildMinotaur(){
@@ -1417,11 +1697,19 @@ const MON = {
   zombiepirate:{hp:45, speed:1.7, radius:0.38, dmg:11, range:1.7, windup:0.6, recover:0.9, sight:11, height:2.0, build:() => buildPirate(true), drops:[['dagger',0.4],['potion',0.12]]},
   captain: {hp:260, speed:2.6, radius:0.6, dmg:18, shotDmg:22, range:2.6, windup:0.55, recover:0.8, sight:40, height:2.6, build:buildCaptain, drops:[], boss:true},
   serpent: {hp:70, speed:0, radius:0.7, dmg:18, range:0, windup:0, recover:0, sight:0, height:9, build:buildSerpent, drops:[], noCollide:true},
+  skeletonknight:{hp:32, speed:2.4, radius:0.35, dmg:9, range:1.9, windup:0.7, recover:1.15, sight:13, height:1.95, build:() => buildSkeleton({armor:true, knight:true}), drops:[['sword',0.6]], bones:true, armor:0.5},
+  zombieknight:{hp:60, speed:1.7, radius:0.4, dmg:15, range:2.0, windup:0.65, recover:0.9, sight:12, height:2.05, build:buildZombieKnight, drops:[['axe',0.3],['potion',0.18]], armor:0.65, kb:0.6},
+  demon:   {hp:58, speed:3.2, radius:0.4, dmg:13, range:1.9, windup:0.42, recover:0.7, sight:14, height:2.2, build:buildDemon, drops:[['potion',0.25],['shield',0.2]], shield:true},
+  zombiedemon:{hp:62, speed:1.9, radius:0.4, dmg:13, range:1.9, windup:0.6, recover:0.9, sight:12, height:2.2, build:() => buildDemon(true), drops:[['meat',1],['axe',0.25],['potion',0.15]], kb:0.6},
+  cerberus:{hp:170, speed:4.0, radius:0.55, dmg:18, range:2.2, windup:0.45, recover:0.8, sight:13, height:1.65, build:buildCerberus, drops:[], kb:0.25},
+  cyclops: {hp:26, speed:2.6, radius:0.32, dmg:8, range:1.8, windup:0.55, recover:0.9, sight:30, height:1.5, build:buildCyclops, drops:[['potion',0.2]]},
+  troll:   {hp:34, speed:2.1, radius:0.34, dmg:10, range:1.8, windup:0.65, recover:1.0, sight:30, height:1.5, build:buildTroll, drops:[['potion',0.2]]},
+  dragon:  {hp:560, speed:1.9, radius:1.2, dmg:20, range:3.7, windup:0.7, recover:0.9, sight:40, height:3.2, build:buildDragon, drops:[], boss:true, kb:0},
   // hot: damage each time its burning skin touches you
   magmaskeleton:{hp:42, speed:2.6, radius:0.35, dmg:11, range:1.9, windup:0.5, recover:0.75, sight:13, height:1.95, build:() => buildSkeleton({magma:true}), drops:[['sword',0.4],['potion',0.15]], bones:true, hot:5},
   magmazombie:{hp:58, speed:1.6, radius:0.4, dmg:14, range:2.5, windup:0.7, recover:0.95, sight:11, height:2.0, build:() => buildZombie(true), drops:[['spear',0.4],['shield',0.3],['potion',0.18]], shield:true, hot:5},
   minotaur:{hp:95, speed:2.3, radius:0.52, dmg:19, range:2.3, windup:0.75, recover:1.0, sight:13, height:2.5, build:buildMinotaur, drops:[['club',0.5],['potion',0.35]], kb:0.3},
-  knight:  {hp:100, speed:2.7, radius:0.38, dmg:16, range:2.1, windup:0.5, recover:0.7, sight:13, height:2.05, build:buildKnight, drops:[], armor:0.65, kb:0.5},
+  knight:  {hp:85, speed:2.7, radius:0.38, dmg:16, range:2.1, windup:0.5, recover:0.7, sight:13, height:2.05, build:buildKnight, drops:[], armor:0.65, kb:0.5},
   lavalizard:{hp:300, speed:2.5, radius:0.7, dmg:20, range:2.9, windup:0.6, recover:0.8, sight:40, height:2.9, build:() => buildLizard(true), drops:[], boss:true, armor:0.8, hot:5},
   lizard:  {hp:300, speed:2.5, radius:0.7, dmg:20, range:2.9, windup:0.6, recover:0.8, sight:40, height:2.9, build:buildLizard, drops:[], boss:true, summon:'mummy'},
 };
@@ -1470,6 +1758,13 @@ function startAttack(m, dist){
   m.state = 'windup'; m.t = 0;
   const enr = m.enraged ? 0.75 : 1;
   if (m.type === 'spider'){ m.kind = dist > 1.6 ? 'pounce' : 'melee'; m.windupDur = m.kind === 'pounce' ? 0.4 : 0.3; }
+  else if (m.type === 'dragon'){
+    const brood = monsters.filter(o => o.summoner === m && !o.dead).length;
+    if (m.smokeCd <= 0){ m.kind = 'smoke'; m.windupDur = 0.8; }
+    else if (m.broodCd <= 0 && brood < 3){ m.kind = 'brood'; m.windupDur = 1.0; S.roar(m.x, m.z); }
+    else if (dist < 4 && Math.random() < 0.65){ m.kind = 'melee'; m.windupDur = 0.7*enr; }
+    else { m.kind = 'fire'; m.windupDur = 1.0*enr; S.hiss(m.x, m.z); }
+  }
   else if (m.type === 'captain'){
     m.kind = dist > 3.2 ? 'shoot' : 'melee'; m.windupDur = (m.kind === 'shoot' ? 0.95 : 0.55) * enr;
     m.aimX = player.x; m.aimZ = player.z;
@@ -1504,6 +1799,28 @@ function strike(m, dist, faceYaw){
     tracer(mz.x, mz.y, mz.z, ex, 1.4, ez);
     return;
   }
+  if (m.kind === 'bolt'){
+    m.cd = 1.7 + Math.random()*0.9; S.twang();
+    const ax = m.aimX - m.x, az = m.aimZ - m.z, l = Math.hypot(ax, az) || 1; if (l > 100) return; // his target is gone
+    const g = makeArrow(), v = 17; level.add(g);
+    arrows.push({g, x:m.x + ax/l*0.6, y:1.45, z:m.z + az/l*0.6, vx:ax/l*v, vy:0, vz:az/l*v, drop:0.4, dmg:d.dmg, t:0, stuck:false, by:m});
+    return;
+  }
+  if (m.kind === 'fire' || m.kind === 'smoke'){
+    m.state = 'breath'; m.t = 0; m.tick = 0; S.flames(m.x, m.z);
+    if (m.kind === 'smoke'){ m.smokeCd = 20; smokeT = 9; say('The dragon breathes thick smoke!'); }
+    return;
+  }
+  if (m.kind === 'brood'){
+    m.broodCd = m.enraged ? 13 : 18;
+    for (let n=monsters.filter(o => o.summoner === m && !o.dead).length, k=0; n<3; n++, k++){
+      let i, j, t = 0; do { i = ri2(bossRoom.x+1, bossRoom.x+bossRoom.w-2); j = ri2(bossRoom.y+1, bossRoom.y+bossRoom.h-2); } while (++t < 40 && (Math.hypot(wx(i)-player.x, wx(j)-player.z) < 4 || Math.hypot(wx(i)-m.x, wx(j)-m.z) < 3 || props.some(p => Math.hypot(p.x-wx(i), p.z-wx(j)) < p.r+0.8)));
+      const c = spawnMonster((k + (m.waves||0)) % 2 ? 'troll' : 'cyclops', i, j); c.summoner = m; alertMonster(c);
+      for (let q=0;q<14;q++) fire(c.x + (Math.random()-.5)*0.8, Math.random()*1.2, c.z + (Math.random()-.5)*0.8, 1);
+    }
+    if (!m.waves) say('The dragon calls its brood: cyclopes and trolls!');
+    m.waves = (m.waves||0) + 1; return;
+  }
   if (m.kind === 'rock'){ launchRock(m); m.cd = 2.2 + Math.random()*1.5; return; }
   if (m.kind === 'spin'){
     const dx = m.tg.x - m.x, dz = m.tg.z - m.z, l = Math.hypot(dx, dz) || 1;
@@ -1519,15 +1836,22 @@ function strike(m, dist, faceYaw){
   }
   S.heavySwing(m.x, m.z);
   if (dist <= d.range + 0.35 && Math.abs(angDiff(m.yaw, faceYaw)) < 0.9 && los(m.x, m.z, m.tg.x, m.tg.z))
-    hitTarget(m, d.dmg, {poison:d.poison, fire:!!d.boss && m.type !== 'captain'});
+    hitTarget(m, d.dmg, {poison:d.poison, fire:!!d.boss && m.type !== 'captain' && m.type !== 'dragon'});
 }
 
 // Who a monster is after. Normally you; a knight picks the nearest monster it can see, and whatever a knight hits turns on it.
 const NOBODY = {x:1e6, z:1e6};
 function canFight(k, o){
-  return o !== k && !o.dead && !o.gone && o.type !== 'knight' && !o.def.noCollide && o.zone === k.zone && !(o.def.boss && !bossActive) && !(o.post && celldoor && celldoor.closed);
+  return o !== k && !o.dead && !o.gone && o.type !== 'knight' && o.type !== 'cerberus' && !o.def.noCollide && o.zone === k.zone && !(o.def.boss && !bossActive) && !(o.post && celldoor && celldoor.closed);
 }
 function pickTarget(m, dt){
+  if (m.tamed){ // goes for whatever you last hit; otherwise stays at your heel
+    if (m.foe && (m.foe.dead || m.foe.gone || m.foe.tamed)) m.foe = null;
+    if (m.foe){ if (los(m.x, m.z, m.foe.x, m.foe.z)) m.foeLost = 0; else if ((m.foeLost = (m.foeLost||0) + dt) > 6) m.foe = null; }
+    if (m.foe && (m.state === 'follow' || m.state === 'idle')){ m.state = 'chase'; m.cd = Math.min(m.cd, 0.2); }
+    if (!m.foe && (m.state === 'chase' || m.state === 'idle')) m.state = 'follow';
+    return m.foe || NOBODY;
+  }
   if (m.foe){
     if (m.foe.dead || m.foe.gone) m.foe = null;
     else if (los(m.x, m.z, m.foe.x, m.foe.z)) m.foeLost = 0;
@@ -1546,11 +1870,48 @@ function pickTarget(m, dt){
   }
   return m.foe || player;
 }
+// feeding Cerberus
+function hungryDog(){ return player.dead ? null : monsters.find(m => m.type === 'cerberus' && !m.tamed && !m.dead && Math.hypot(m.x - player.x, m.z - player.z) < 4.5 && los(m.x, m.z, player.x, player.z)); }
+function feedDog(m){
+  player.meat--; slotsDirty = true; pet = m; m.tamed = true; m.foe = null; m.state = 'follow'; m.t = 0; m.hp = m.def.hp; m.burn = 0;
+  m.P.eyeMat.color.setHex(0x50d0ff); m.P.collar.color.setHex(0xe0b040); m.barFg.material.color.setHex(0x40c060);
+  for (const o of monsters) if (o.foe === m) o.foe = null;
+  for (let k=0;k<24;k++) particle(m.x + (Math.random()-.5), 0.6 + Math.random(), m.z + (Math.random()-.5), 0, 0.8 + Math.random(), 0, 0.9, 0.18, 0xffd060, true, 0);
+  S.gulp(); S.pickup(); say('All three heads wolf it down. Cerberus is yours! He attacks whatever you attack.');
+}
 function hitTarget(m, dmg, o={}){
   if (m.tg === player || !m.tg) hurtPlayer(dmg, m, o);
   else if (m.tg !== NOBODY) damageMonster(m.tg, dmg, {by:m, crush:m.P.held === 'axe'});
 }
 
+const ri2 = (a, b) => a + Math.floor(Math.random()*(b-a+1));
+const FIRE_R = 10, FIRE_A = 0.4; // how far the dragon's fire reaches, and half its spread
+function updateDragon(m, dt, pDist, see){ // returns a turn speed while breathing
+  m.smokeCd = (m.smokeCd === undefined ? 12 : m.smokeCd) - dt; m.broodCd = (m.broodCd === undefined ? 5 : m.broodCd) - dt;
+  if (!m.enraged && m.hp < m.def.hp*0.5){ m.enraged = true; S.roar(m.x, m.z); say('The dragon roars. The whole castle shakes!'); player.shake = 0.6; }
+  if (m.state !== 'breath') return 0;
+  m.t += dt; m.tick -= dt;
+  const fx = Math.sin(m.yaw), fz = Math.cos(m.yaw), hot = m.kind === 'fire', x0 = m.x + fx*3, z0 = m.z + fz*3;
+  for (let k=0, n=dt*(hot ? 130 : 70); k<n; k++){
+    if (Math.random() > n-k) break;
+    const a = m.yaw + (Math.random()-.5)*FIRE_A*(hot ? 1.7 : 3), v = hot ? 9 + Math.random()*4 : 3 + Math.random()*4;
+    particle(x0, 1.75, z0, Math.sin(a)*v, hot ? -1.6 + Math.random()*1.4 : Math.random()*0.8, Math.cos(a)*v, hot ? 0.55 + Math.random()*0.25 : 1.4, hot ? 0.8 + Math.random()*0.6 : 2.2, hot ? (Math.random() < 0.5 ? 0xff5a10 : 0xffb030) : 0x57524e, hot, 0);
+  }
+  if (hot && m.tick <= 0){
+    m.tick = 0.7;
+    // a wall or a pillar between you and the dragon stops the fire
+    const burns = o => { const dx = o.x - m.x, dz = o.z - m.z, l = Math.hypot(dx, dz) || 1; return l < FIRE_R + 1.2 && Math.abs(angDiff(m.yaw, Math.atan2(dx, dz))) < FIRE_A + 0.3/l && !behindCover(m.x, m.z, o.x, o.z); };
+    if (burns(player)) hurtPlayer(player.maxHp*(0.05 + Math.random()*0.05), m, {fire:true, burn:true});
+    for (const o of monsters) if (!o.dead && (o.tamed || o.type === 'knight') && burns(o)) damageMonster(o, 8, {by:m});
+  }
+  if (m.t > (hot ? 2.1 : 1.2)){ m.state = 'recover'; m.t = 0; m.recoverDur = m.enraged ? 0.7 : 1.1; m.cd = m.recoverDur + 0.4 + Math.random()*0.6; }
+  return hot ? 1.1 : 0.6; // slow enough to run around
+}
+function behindCover(x0, z0, x1, z1){
+  if (!los(x0, z0, x1, z1)) return true;
+  const dx = x1-x0, dz = z1-z0, l2 = dx*dx + dz*dz || 1;
+  return props.some(p => { if (p.h) return false; const u = clamp(((p.x-x0)*dx + (p.z-z0)*dz)/l2, 0, 1); return u > 0 && u < 1 && Math.hypot(x0 + dx*u - p.x, z0 + dz*u - p.z) < p.r; });
+}
 function updateMonster(m, dt){
   if (m.type === 'serpent'){ updateSerpent(m, dt); return; }
   const d = m.def;
@@ -1585,7 +1946,7 @@ function updateMonster(m, dt){
     if (m.idleSnd <= 0){ m.idleSnd = 5 + Math.random()*9; if (pDist < 14){ (monSound(m) || (()=>{}))(m.x, m.z); } }
   } else {
     if (see) m.lost = 0; else m.lost += dt;
-    if (m.lost > 7 && !d.boss){ m.state = 'idle'; m.homeX = m.x; m.homeZ = m.z; }
+    if (m.lost > 7 && !d.boss && !m.tamed){ m.state = 'idle'; m.homeX = m.x; m.homeZ = m.z; }
     if (m.state === 'chase' && m.type === 'windlord'){
       if (see && m.cd <= 0 && !player.dead && dist < 3.8){ m.state = 'windup'; m.t = 0; m.kind = 'spin'; m.windupDur = 0.55; S.wind(m.x, m.z); }
       else if (see && m.cd <= 0 && !player.dead && dist < 13){ m.state = 'windup'; m.t = 0; m.kind = 'rock'; m.windupDur = 0.8; }
@@ -1596,17 +1957,26 @@ function updateMonster(m, dt){
         if (dir){ mvx = dir.x*speed; mvz = dir.z*speed; }
       }
       wantYaw = see ? faceYaw : (mvx || mvz ? Math.atan2(mvx, mvz) : null);
+    } else if (m.state === 'chase' && m.P.held === 'crossbow'){
+      if (see && m.cd <= 0 && dist < 12){ m.state = 'windup'; m.t = 0; m.kind = 'bolt'; m.windupDur = 0.9; m.aimX = tg.x; m.aimZ = tg.z; }
+      else {
+        let dir = null;
+        if (see && dist < 4) dir = {x:-dx/dist*0.6, z:-dz/dist*0.6}; else if (!see || dist > 8) dir = see ? {x:dx/dist, z:dz/dist} : atYou ? flowDir(m) : null;
+        if (dir){ mvx = dir.x*speed; mvz = dir.z*speed; }
+      }
+      wantYaw = see ? faceYaw : (mvx || mvz ? Math.atan2(mvx, mvz) : null);
     } else if (m.state === 'chase'){
-      const reach = m.type === 'captain' ? 13 : m.def.boss ? 4.2 : m.type === 'spider' ? 3.6 : d.range*0.85;
+      const reach = m.type === 'captain' ? 13 : m.type === 'dragon' ? 10 : m.def.boss ? 4.2 : m.type === 'spider' ? 3.6 : d.range*0.85;
       if (see && dist <= reach && m.cd <= 0 && !player.dead){ startAttack(m, dist); }
       else if (dist > (d.hot && atYou ? 0.3 : d.range*0.55) || !see){ // hot ones keep coming and run right into you
         let dir = null;
-        if (see && (dist < 6 || !atYou)) dir = {x:dx/dist, z:dz/dist}; else if (atYou) dir = flowDir(m);
+        if (see && (dist < 6 || !atYou)) dir = {x:dx/dist, z:dz/dist}; else if (atYou || m.tamed) dir = flowDir(m);
         if (dir){ mvx = dir.x*speed; mvz = dir.z*speed; }
       }
       wantYaw = see && dist < 5 ? faceYaw : (mvx || mvz ? Math.atan2(mvx, mvz) : null);
     } else if (m.state === 'windup'){
       m.t += dt; wantYaw = faceYaw; turn = d.boss ? 2.5 : 5;
+      if (m.kind === 'bolt' && m.t < m.windupDur - 0.15){ m.aimX = tg.x; m.aimZ = tg.z; }
       if (m.kind === 'shoot' && m.t < m.windupDur - 0.3){ m.aimX = player.x; m.aimZ = player.z; }
       if (m.kind === 'slam'){ slamRing.position.x = m.slamX; slamRing.position.z = m.slamZ; slamRing.material.opacity = 0.15 + 0.45*(m.t/m.windupDur); }
       if (m.t >= m.windupDur) strike(m, dist, faceYaw);
@@ -1625,6 +1995,16 @@ function updateMonster(m, dt){
       if (m.t >= 0.9){ m.state = 'recover'; m.t = 0; m.recoverDur = d.recover; m.cd = 1.6 + Math.random(); }
     }
   }
+  if (m.tamed){
+    if (m.state === 'follow' && pDist > 2.6){
+      const dir = pDist < 7 && los(m.x, m.z, player.x, player.z) ? {x:(player.x-m.x)/pDist, z:(player.z-m.z)/pDist} : flowDir(m), sp2 = pDist > 5 ? 7 : speed;
+      if (dir){ mvx = dir.x*sp2; mvz = dir.z*sp2; wantYaw = Math.atan2(mvx, mvz); }
+    }
+    else if (m.state === 'follow' && pDist < 1.7){ mvx = -(player.x-m.x)/(pDist||1)*2.5; mvz = -(player.z-m.z)/(pDist||1)*2.5; wantYaw = Math.atan2(player.x-m.x, player.z-m.z); } // gives you room
+    if (!m.foe) m.hp = Math.min(d.hp, m.hp + 4*dt);
+  }
+  if (m.type === 'dragon'){ const q = updateDragon(m, dt, pDist, see); if (q){ wantYaw = faceYaw; turn = q; } }
+  if (m.type === 'cerberus' && !m.tamed && !player.dogSaid && pDist < 11 && los(m.x, m.z, player.x, player.z)){ player.dogSaid = true; say(player.meat ? 'Cerberus! Go up to him and press E to offer the meat.' : 'Cerberus! Three hungry heads. The meat of a zombie demon might win him over...'); }
   // the cell guards hold their posts while the cell is locked
   if (m.post && celldoor && celldoor.closed){
     const px = m.post.x - m.x, pz = m.post.z - m.z, pl = Math.hypot(px, pz);
@@ -1684,6 +2064,39 @@ const ANIM = {
   guard(m){ ANIM.skeleton(m); },
   magmaskeleton(m){ ANIM.skeleton(m); },
   magmazombie(m, dt){ ANIM.zombie(m, dt); },
+  skeletonknight(m){ ANIM.skeleton(m); },
+  zombieknight(m){ ANIM.zombiepirate(m); },
+  cyclops(m){ ANIM.skeleton(m); },
+  troll(m){ ANIM.skeleton(m); },
+  demon(m, dt){ ANIM.skeleton(m); const a = atkPose(m); const P = m.P, bow = P.held === 'crossbow';
+    P.armL.rotation.x = -1.35; P.armL.rotation.z = 0;
+    if (bow){ P.armR.rotation.x = m.state === 'windup' || (m.state === 'recover' && m.t < 0.3) ? lerp(-0.7, -1.55, Math.max(a.w, m.state === 'recover' ? 1 : 0)) : -0.7; P.armR.rotation.z = 0; P.torso.rotation.y = 0; }
+    const open = bow ? 0 : a.w + a.s; // the shield swings aside when he strikes
+    P.shield.position.x = -0.3 - open*0.2; P.shield.rotation.y = -open*0.7; m.shieldJolt = Math.max(0, (m.shieldJolt||0) - dt); P.shield.position.z = 0.7 - m.shieldJolt;
+    ANIM.flap(m, 1); },
+  zombiedemon(m){ ANIM.zombiepirate(m); ANIM.flap(m, 0.25); },
+  flap(m, k){ const f = Math.sin(performance.now()*0.006 + m.phase)*0.3*k; if (m.P.wingL) m.P.wingL.rotation.y = -0.35 - f; if (m.P.wingR) m.P.wingR.rotation.y = 0.35 + f; },
+  cerberus(m){
+    const P = m.P, a = atkPose(m), t = performance.now()*0.001, sw = Math.sin(m.phase)*0.6*m.move;
+    P.legs.forEach((l, k) => { l.rotation.x = (k === 0 || k === 3 ? sw : -sw); });
+    P.body.position.y = 0.85 + Math.abs(Math.sin(m.phase))*0.05*m.move - a.w*0.1; P.body.rotation.x = a.w*0.12 - a.s*0.1;
+    P.heads.forEach((h, k) => { h.rotation.x = Math.sin(t*2 + k*2)*0.08 - a.w*0.35 + a.s*0.3; h.position.z = 0.5 + a.s*0.25; h.userData.jaw.rotation.x = 0.1 + a.w*0.5; h.userData.jaw.position.y = 0.17 - a.w*0.05; });
+    P.tail.rotation.y = Math.sin(t*(m.tamed ? 12 : 3))*(m.tamed ? 0.6 : 0.15);
+  },
+  dragon(m, dt){
+    const P = m.P, a = atkPose(m), t = performance.now()*0.001, sw = Math.sin(m.phase)*0.35*m.move, breathing = m.state === 'breath';
+    P.legs.forEach((l, k) => { l.rotation.x = (k === 0 || k === 3 ? sw : -sw); });
+    P.body.position.y = 1.45 + Math.sin(t*1.6)*0.04;
+    const lift = m.kind === 'brood' ? a.w : 0, wf = Math.sin(t*(lift ? 14 : 2))*(0.12 + lift*0.4);
+    P.wingL.rotation.set(0, -0.45 - wf, 0); P.wingR.rotation.set(0, 0.45 + wf, 0);
+    // rearing back to strike, reaching out to bite or breathe
+    const bite = m.kind === 'melee', hy = 2.9 + Math.sin(t*1.3)*0.08 + a.w*0.35 - (bite ? a.s*1.6 : 0) - (breathing ? 0.9 : 0), hz = 2.45 - a.w*0.6 + (bite ? a.s*1.2 : 0) + (breathing ? 0.4 : 0);
+    P.neck.forEach((s, k) => { const u = k/(P.neck.length-1), v = 1-u; s.position.set(Math.sin(t*1.1 + k*0.4)*0.05, v*v*1.7 + 2*v*u*(hy + 0.1) + u*u*(hy - 0.05), v*v*0.95 + 2*v*u*1.35 + u*u*(hz - 0.25)); });
+    P.head.position.set(0, hy, hz); P.head.rotation.x = breathing ? 0.22 : 0.12 - a.w*0.3 + a.s*0.4;
+    P.jaw.rotation.x = breathing ? 0.55 : 0.06 + a.w*(m.kind === 'melee' ? 0.6 : 0.25);
+    P.light.intensity = m.state === 'windup' && m.kind === 'fire' ? a.w*5 : breathing && m.kind === 'fire' ? 8 + Math.random()*4 : 0;
+    P.tail.forEach((s, k) => { s.rotation.y = Math.sin(t*1.8 - k*0.5)*0.12; });
+  },
   minotaur(m){ ANIM.skeleton(m); m.P.head.rotation.z = 0; },
   knight(m){ ANIM.skeleton(m); m.P.head.rotation.z = 0; },
   lavalizard(m, dt){ ANIM.lizard(m, dt); },
@@ -1798,8 +2211,9 @@ const ANIM = {
 };
 
 function damageMonster(m, dmg, o={}){
-  if (m.dead) return;
+  if (m.dead || (m.tamed && !o.by)) return;
   const d = m.def, src = o.by || player;
+  if (pet && !pet.dead && !o.by && !o.dot && pet !== m){ pet.foe = m; pet.foeLost = 0; }
   if (o.by){ if (!d.boss && !(m.type === 'knight' && m.hostile) && !m.foe && o.by.type !== m.type){ m.foe = o.by; m.foeLost = 0; } }
   else if (!o.dot){
     m.foe = null;
@@ -1827,7 +2241,7 @@ function damageMonster(m, dmg, o={}){
     else if (d.bones) for (let k=0;k<6;k++) puff(m.x, hy, m.z, 0xe8e0c8);
     else if (!d.boss) for (let k=0;k<8;k++) puff(m.x, hy, m.z, m.type === 'zombie' ? 0x3a5020 : m.type === 'spider' ? 0x6a8a20 : m.type === 'mummy' ? 0xc8b890 : m.type === 'zombiepirate' ? 0x3a5020 : m.type === 'serpent' ? 0x2a6a6a : 0x7a1010);
     else sparks(m.x, hy, m.z);
-    if (!blocked && !d.boss && m.state === 'windup' && !d.shield && m.type !== 'minotaur' && dmg >= 12 && !(m.staggerCd > 0)){ m.state = 'stagger'; m.t = 0; m.staggerCd = 1.6; }
+    if (!blocked && !d.boss && m.state === 'windup' && !d.shield && m.type !== 'minotaur' && m.type !== 'cerberus' && dmg >= 12 && !(m.staggerCd > 0)){ m.state = 'stagger'; m.t = 0; m.staggerCd = 1.6; }
     alertMonster(m);
     if (m.state === 'idle') m.state = 'chase';
   }
@@ -1839,10 +2253,13 @@ function damageMonster(m, dmg, o={}){
 }
 
 function killMonster(m, by){
+  if (by && by.tamed) by = null; // your dog's kills are yours
+  if (m.tamed){ pet = null; say('Cerberus falls. Good dog.'); }
   m.dead = true; m.deadT = 0; m.bar.visible = false; if (!by) player.kills++;
   // a knight's armor is yours only if you beat him yourself; the volcano's cell guards rarely leave theirs
+  if (m.type === 'demon' && Math.random() < 0.3) spawnPickup(m.P.held, m.x, m.z);
   if (m.type === 'knight'){ spawnPickup(m.P.held, m.x + 0.5, m.z); if (!by) spawnPickup('armor', m.x - 0.5, m.z); }
-  if (m.type === 'guard' && levelNum === 4 && Math.random() < 0.15) spawnPickup('armor', m.x + (m.post && celldoor && celldoor.closed ? 0.6 : 0), m.z);
+  if ((m.type === 'guard' || m.type === 'skeletonknight') && levelNum >= 4 && Math.random() < 0.15) spawnPickup('armor', m.x + (m.post && celldoor && celldoor.closed ? 0.6 : 0), m.z);
   m.mats.forEach((mt,k) => mt.emissive.setHex(m.emis[k]));
   for (const [item, p] of m.def.drops) if (Math.random() < p) spawnPickup(item, m.x + (Math.random()-.5)*0.8, m.z + (Math.random()-.5)*0.8);
   if (m.hasKey && celldoor && celldoor.closed){ spawnPickup('cellkey', celldoor.x + 0.45, wx(celldoor.j) + (Math.random()-.5)*0.5); say('The guard\'s keys clatter down by the bars. Grab them!'); }
@@ -1856,7 +2273,12 @@ function killMonster(m, by){
   if (m.def.boss){
     S.roar(m.x, m.z); slamRing.material.opacity = 0;
     if (m.P.key) m.P.key.visible = false; if (m.P.light) m.P.light.intensity = 0;
-    if (m.type === 'captain'){
+    if (m.type === 'dragon'){ // the key lands on your side of the body
+      const dx = player.x - m.x, dz = player.z - m.z, l = Math.hypot(dx, dz) || 1, r = los(m.x, m.z, player.x, player.z) ? Math.min(2.4, l*0.8) : 0;
+      spawnPickup('key', m.x + dx/l*r, m.z + dz/l*r); smokeT = Math.min(smokeT, 1.5);
+      for (const o of monsters) if (o.summoner === m && !o.dead) damageMonster(o, 999, {dot:true});
+      say('The dragon crashes down, and its brood crumbles. The castle key gleams on the floor!');
+    } else if (m.type === 'captain'){
       if (!player.weapons.includes('pistol')) spawnPickup('pistol', m.x - Math.cos(m.yaw)*0.9, m.z + Math.sin(m.yaw)*0.9);
       say('The captain falls! The way to the rowboat at the stern is free.'); openGate();
     } else {
@@ -1885,6 +2307,8 @@ function updateDead(m, dt){
   if (m.def.bones) return;
   const k = ease(Math.min(1, m.deadT/0.6));
   if (m.type === 'spider'){ m.P.body.rotation.z = k*Math.PI; m.P.body.position.y = 0.42 - k*0.1; for (const L of m.P.legs){ L.up.rotation.z = 0.75 + k*0.9; L.kn.rotation.z = -1.95 - k*0.9; } }
+  else if (m.type === 'dragon'){ m.g.position.y = -0.75*k; m.g.rotation.z = 0.28*k; m.P.head.position.y = lerp(m.P.head.position.y, 1.0, k*0.2); }
+  else if (m.type === 'cerberus'){ m.g.rotation.z = k*1.45; m.g.position.y = 0.3*k; }
   else if (m.type === 'snake'){ m.P.head.position.y = lerp(m.P.head.position.y, 0.05, k); }
   else { m.g.rotation.x = -k*Math.PI/2; m.g.position.y = k*(m.def.boss ? 0.35 : 0.2); }
   if (!m.def.boss && m.deadT > 8){
@@ -1924,7 +2348,7 @@ function separate(){
       const Bm = live[b], dx = Bm.x - A.x, dz = Bm.z - A.z, rr = A.def.radius + Bm.def.radius, d2 = dx*dx + dz*dz;
       if (d2 < rr*rr && d2 > 1e-8){ const d = Math.sqrt(d2), p = (rr-d)/2; A.x -= dx/d*p; A.z -= dz/d*p; Bm.x += dx/d*p; Bm.z += dz/d*p; }
     }
-    if (A.y > 0.3) continue;
+    if (A.y > 0.3 || A.tamed) continue; // you can walk through your own dog, so he never traps you
     const dx = A.x - player.x, dz = A.z - player.z, rr = A.def.radius + PR, d = Math.hypot(dx, dz);
     if (d < rr && d > 1e-6){ const p = rr - d; A.x += dx/d*p*0.7; A.z += dz/d*p*0.7; player.x -= dx/d*p*0.3; player.z -= dz/d*p*0.3; }
   }
@@ -2026,7 +2450,7 @@ function knockPlayer(vx, vz, quiet){
 function spawnPickup(type, x, z){
   const g = new THREE.Group(); g.position.set(x, 0, z);
   const mesh = makeWeaponMesh(type);
-  if (type !== 'armor' && type !== 'potion' && type !== 'shield' && type !== 'key' && type !== 'cellkey'){ mesh.rotation.z = Math.PI/2; mesh.position.y = 0.2; }
+  if (type !== 'meat' && type !== 'armor' && type !== 'potion' && type !== 'shield' && type !== 'key' && type !== 'cellkey'){ mesh.rotation.z = Math.PI/2; mesh.position.y = 0.2; }
   else if (type === 'shield'){ mesh.rotation.x = -1.2; mesh.position.y = 0.25; }
   else if (type === 'armor') mesh.position.y = 0.05;
   else mesh.position.y = 0.12;
@@ -2037,7 +2461,7 @@ function spawnPickup(type, x, z){
 }
 function nearestPickup(){
   let best = null, bd = 1.6;
-  for (const p of pickups){ if (p.type === 'potion' || p.type === 'key' || p.type === 'cellkey') continue; const d = Math.hypot(p.x - player.x, p.z - player.z); if (d < bd){ bd = d; best = p; } }
+  for (const p of pickups){ if (p.type === 'meat' || p.type === 'potion' || p.type === 'key' || p.type === 'cellkey') continue; const d = Math.hypot(p.x - player.x, p.z - player.z); if (d < bd){ bd = d; best = p; } }
   return best;
 }
 function removePickup(p){ level.remove(p.g); pickups.splice(pickups.indexOf(p), 1); }
@@ -2076,13 +2500,14 @@ function updatePickups(dt){
     p.t += dt; if (!p.static){ p.holder.position.y = Math.sin(p.t*2)*0.05 + 0.05; p.holder.rotation.y += dt*0.8; }
     const d = Math.hypot(p.x - player.x, p.z - player.z);
     if (d < 0.9 && !player.dead){
-      if (p.type === 'potion' && player.potions < 5){ player.potions++; S.pickup(); say('Healing potion. Press Q to drink.'); removePickup(p); slotsDirty = true; }
+      if (p.type === 'meat'){ player.meat++; S.pickup(); say('Zombie demon meat. Some beast might like this...'); removePickup(p); slotsDirty = true; }
+      else if (p.type === 'potion' && player.potions < 5){ player.potions++; S.pickup(); say('Healing potion. Press Q to drink.'); removePickup(p); slotsDirty = true; }
       else if (p.type === 'key'){ removePickup(p); S.pickup(); openGate(); }
       else if (p.type === 'cellkey'){ removePickup(p); S.pickup(); say('The key turns. The cell door swings up!'); celldoor.t = 0; S.gate(); }
     }
   }
 }
-function openGate(){ if (levelNum !== 3) say(levelNum === 1 ? 'You turn the Warden\'s key. The gate grinds open!' : levelNum === 4 ? 'The black key turns. Cool air pours in!' : 'The golden key turns. Sunlight floods the passage!'); gate.t = 0; levelNum === 3 ? S.splash(player.x, player.z) : S.gate(); }
+function openGate(){ if (levelNum !== 3) say(levelNum === 1 ? 'You turn the Warden\'s key. The gate grinds open!' : levelNum === 5 ? 'The castle gate swings open. Daylight!' : levelNum === 4 ? 'The black key turns. Cool air pours in!' : 'The golden key turns. Sunlight floods the passage!'); gate.t = 0; levelNum === 3 ? S.splash(player.x, player.z) : S.gate(); }
 
 // ---------- first-person view model ----------
 let vmWeapon = null, vmShield = null;
@@ -2098,6 +2523,7 @@ const POSES = {
   swing: {rest:[0.34,-0.42,-0.6,-0.45,0,0.25], keys:[[0,'rest'],[0.22,[0.5,-0.25,-0.5,-0.1,-0.3,-0.7]],[0.42,[-0.2,-0.5,-0.7,-1.3,0.4,1.5]],[1,'rest']]},
   stab:  {rest:[0.3,-0.36,-0.5,-1.25,0,0.1], keys:[[0,'rest'],[0.2,[0.32,-0.33,-0.38,-1.3,0,0.1]],[0.4,[0.18,-0.28,-0.9,-1.45,0,0]],[1,'rest']]},
   thrust:{rest:[0.3,-0.38,-0.3,-1.42,0,0.05], keys:[[0,'rest'],[0.2,[0.32,-0.36,-0.12,-1.45,0,0.05]],[0.4,[0.18,-0.3,-0.85,-1.52,0,0]],[1,'rest']]},
+  bow:   {rest:[0.2,-0.17,-0.6,-Math.PI/2,-0.5,0], keys:[[0,'rest'],[0.08,[0.2,-0.15,-0.52,-Math.PI/2+0.12,-0.5,0]],[0.35,'rest'],[1,'rest']]},
   shoot: {rest:[0.24,-0.27,-0.45,-Math.PI/2,0,0], keys:[[0,'rest'],[0.05,[0.25,-0.21,-0.36,-Math.PI/2+0.6,0,0]],[0.3,'rest'],[1,'rest']]},
   punch: {rest:[0.26,-0.3,-0.5,0,0,0], keys:[[0,'rest'],[0.2,[0.34,-0.33,-0.4,0,0,0.1]],[0.4,[0.12,-0.26,-0.86,0,0,0]],[1,'rest']]},
 };
@@ -2147,7 +2573,7 @@ function doPlayerHit(){
   const w = curWeapon(), fx = -Math.sin(player.yaw), fz = -Math.cos(player.yaw);
   let hit = false;
   for (const m of monsters){
-    if (m.dead || m.zone !== player.zone || (m.type === 'serpent' && m.headY > 2.6)) continue;
+    if (m.dead || m.tamed || m.zone !== player.zone || (m.type === 'serpent' && m.headY > 2.6)) continue;
     const dx = m.x - player.x, dz = m.z - player.z, d = Math.hypot(dx, dz);
     if (d > w.reach + m.def.radius) continue;
     const ang = Math.acos(clamp((dx*fx + dz*fz)/(d||1), -1, 1));
@@ -2213,7 +2639,7 @@ function updatePlayer(dt){
     activateBoss();
   }
   // escape
-  if (!gate.closed && pi === exitTile.i && pj === exitTile.j && !won){ won = true; S.win(); showScreen(levelNum < 4 ? 'next' : 'won'); }
+  if (!gate.closed && pi === exitTile.i && pj === exitTile.j && !won){ won = true; S.win(); showScreen(levelNum < 5 ? 'next' : 'won'); }
 }
 // the boss fight starts when you walk into the hall, or as soon as you hurt the boss from anywhere
 function activateBoss(){
@@ -2262,6 +2688,7 @@ function updateHUD(){
     if (player.shield) h += `<div class="slot extra"><b>RMB / F</b>Shield</div>`;
     if (player.armor) h += `<div class="slot extra"><b>Worn</b>Armor</div>`;
     h += `<div class="slot extra"><b>Q</b>Potions: ${player.potions}</div>`;
+    if (player.meat) h += `<div class="slot extra"><b>E at Cerberus</b>Meat: ${player.meat}</div>`;
     if (player.rockPower) h += `<div class="slot extra" id="rockslot"><b>R</b>Rock: <span></span></div>`;
     $('slots').innerHTML = h;
   }
@@ -2269,7 +2696,8 @@ function updateHUD(){
   if (rs){ rs.textContent = player.rockCd > 0 ? player.rockCd.toFixed(1) + 's' : 'ready'; rs.parentNode.classList.toggle('on', !(player.rockCd > 0)); }
   const np = !player.dead && nearestPickup(), nl = !player.dead && nearLadder();
   let pr = '';
-  if (nl) pr = `E: ${nl.label}`;
+  if (player.meat && hungryDog()) pr = 'E: feed the meat to Cerberus';
+  else if (nl) pr = `E: ${nl.label}`;
   else if (np && np.type === 'chest') pr = 'E: open the chest';
   else if (np){
     const gear = {shield:'Shield', armor:'Armor'}[np.type], nm = gear || WEAPONS[np.type].name;
@@ -2286,17 +2714,19 @@ function showScreen(kind){
   if (kind === 'title') el.innerHTML = `<div class="box"><h1>Escape from the Dungeon</h1>
     <p>You wake on cold straw. The lock on your cell has rusted through.<br>Somewhere below, the Warden carries the key to the outer gate.<br>Skeletons, zombies, spiders and snakes stand between you and the night air.</p>
     <div class="keys"><span>W A S D</span><span>move (Shift to run)</span><span>Mouse</span><span>look (or arrow keys)</span><span>Left click / Space</span><span>attack</span><span>Right click / F</span><span>block, once you have a shield</span><span>E</span><span>pick up a weapon</span><span>1 – 4 / wheel</span><span>switch weapon</span><span>Q</span><span>drink a potion</span><span>R</span><span>throw an exploding rock (beat a wind lord first)</span><span>M</span><span>map</span></div>
-    <button id="go">${['', 'Enter the dungeon', 'Enter the temple', 'Board the pirate ship', 'Enter the volcano'][levelNum]}</button><p class="dim">Headphones recommended.${levelNum === 1 ? ' · Start in <a href="#" id="skip" style="color:#c9a96a">level 2, the temple</a>, <a href="#" id="skip3" style="color:#c9a96a">level 3, the pirate ship</a> or <a href="#" id="skip4" style="color:#c9a96a">level 4, the volcano</a>' : ''}</p></div>`;
+    <button id="go">${['', 'Enter the dungeon', 'Enter the temple', 'Board the pirate ship', 'Enter the volcano', 'Enter the castle'][levelNum]}</button><p class="dim">Headphones recommended.${levelNum === 1 ? ' · Start in <a href="#" id="skip" style="color:#c9a96a">level 2, the temple</a>, <a href="#" id="skip3" style="color:#c9a96a">level 3, the pirate ship</a>, <a href="#" id="skip4" style="color:#c9a96a">level 4, the volcano</a> or <a href="#" id="skip5" style="color:#c9a96a">level 5, the castle</a>' : ''}</p></div>`;
   if (kind === 'paused') el.innerHTML = `<div class="box"><h2>Paused</h2><button id="go">Continue</button><p class="dim">Esc frees the mouse.</p></div>`;
-  if (kind === 'dead') el.innerHTML = `<div class="box"><h2>You died</h2><p>${['', 'The dungeon', 'The temple', 'The pirate ship', 'The volcano'][levelNum]} keeps you. Monsters slain: ${player.kills}. Time: ${time}.</p><button id="again">Try again</button></div>`;
+  if (kind === 'dead') el.innerHTML = `<div class="box"><h2>You died</h2><p>${['', 'The dungeon', 'The temple', 'The pirate ship', 'The volcano', 'The castle'][levelNum]} keeps you. Monsters slain: ${player.kills}. Time: ${time}.</p><button id="again">Try again</button></div>`;
   if (kind === 'next' && levelNum === 1) el.innerHTML = `<div class="box"><h2>Out of the dungeon!</h2><p>Cold night air, and stars. But not for long: riders in bronze masks find you on the road.<br>You wake behind bars again, deep inside a desert temple, and your weapons are gone.</p><button id="next">Level 2: the temple</button></div>`;
   if (kind === 'next' && levelNum === 2) el.innerHTML = `<div class="box"><h2>Out of the temple!</h2><p>Dawn over the desert. You reach a harbor and stow away on a ship, but the crew finds you.<br>You wake in the brig of a pirate ship, and your weapons are gone. Again.</p><button id="next">Level 3: the pirate ship</button></div>`;
   if (kind === 'next' && levelNum === 3) el.innerHTML = `<div class="box"><h2>Off the pirate ship!</h2><p>You row until your arms give out. The current carries you to an island that smokes.<br>You wake in a cell of black rock, deep inside a volcano. Your weapons are gone, of course.</p><button id="next">Level 4: the volcano</button></div>`;
-  if (kind === 'won') el.innerHTML = `<div class="box"><h1>You escaped!</h1><p>You climb out onto the mountainside. The air is cool, the sun is coming up, and you are free at last.<br>Monsters slain: ${player.kills}. Time: ${time}.</p><button id="again">Play again from level 1</button></div>`;
+  if (kind === 'next' && levelNum === 4) el.innerHTML = `<div class="box"><h2>Out of the volcano!</h2><p>You climb out onto the mountainside, straight into the arms of the castle watch.<br>One more cell. One more pair of guards. And somewhere above you, something very large is breathing.</p><button id="next">Level 5: the castle</button></div>`;
+  if (kind === 'won') el.innerHTML = `<div class="box"><h1>You escaped!</h1><p>The drawbridge comes down and you walk out into the morning. Dungeon, temple, ship, volcano, castle: nothing could hold you. You are free at last.<br>Monsters slain: ${player.kills}. Time: ${time}.</p><button id="again">Play again from level 1</button></div>`;
   const go = $('go'); if (go) go.onclick = start;
   const newSeed = () => { seed = (Math.random()*1e9)|0; };
   const ag = $('again'); if (ag) ag.onclick = () => { newSeed(); if (kind === 'won') levelNum = 1; buildLevel(); start(); };
   const nx = $('next'); if (nx) nx.onclick = () => { newSeed(); levelNum++; buildLevel(true); start(); };
+  const s5 = $('skip5'); if (s5) s5.onclick = e => { e.preventDefault(); newSeed(); levelNum = 5; buildLevel(); start(); };
   const s4 = $('skip4'); if (s4) s4.onclick = e => { e.preventDefault(); newSeed(); levelNum = 4; buildLevel(); start(); };
   const s3 = $('skip3'); if (s3) s3.onclick = e => { e.preventDefault(); newSeed(); levelNum = 3; buildLevel(); start(); };
   const sk = $('skip'); if (sk) sk.onclick = e => { e.preventDefault(); newSeed(); levelNum = 2; buildLevel(); start(); };
@@ -2308,6 +2738,7 @@ function start(){
     introPending = false;
     if (levelNum === 1) say('Level 1: The Dungeon');
     else if (levelNum === 2){ say('Level 2: The Temple'); setTimeout(() => say('The guards took your weapons. Something glints in the straw...'), 1800); }
+    else if (levelNum === 5){ say('Level 5: The Castle'); setTimeout(() => say('The last cell. Something glints in the straw...'), 1800); }
     else if (levelNum === 4){ say('Level 4: The Volcano'); setTimeout(() => say('It is hot in here. Something glints in the straw...'), 1800); }
     else { say('Level 3: The Pirate Ship'); setTimeout(() => say('Locked in the brig, weapons gone. Something glints in the straw...'), 1800); }
   }
@@ -2320,7 +2751,7 @@ addEventListener('keydown', e => {
   keys[e.code] = true;
   if (!running) return;
   if (e.code === 'Space' || e.code.startsWith('Arrow')) e.preventDefault();
-  if (e.code === 'KeyE'){ const l = nearLadder(); if (l) climb(l); else { const p = nearestPickup(); if (p) takePickup(p); } }
+  if (e.code === 'KeyE'){ const l = nearLadder(), dog = player.meat && hungryDog(); if (dog) feedDog(dog); else if (l) climb(l); else { const p = nearestPickup(); if (p) takePickup(p); } }
   if (e.code === 'KeyQ') drinkPotion();
   if (e.code === 'KeyR') throwRock();
   if (e.code === 'KeyM'){ mapBig = !mapBig; $('minimap').classList.toggle('big', mapBig); }
@@ -2373,7 +2804,11 @@ function update(dt){
     separate();
     updatePickups(dt);
     updateProjectiles(dt);
-    updateTracers(dt);
+    updateTracers(dt); updateArrows(dt);
+    if (levelNum === 5){ // dragon smoke closes in, then thins out
+      smokeT = Math.max(0, smokeT - dt); smokeK += ((smokeT > 1.5 ? 1 : 0) - smokeK)*Math.min(1, dt*1.6);
+      const L = LV(); scene.fog.density = lerp(L.density, 0.3, smokeK); scene.fog.color.setHex(L.fog).lerp(SMOKE, smokeK); scene.background.copy(scene.fog.color);
+    }
     if (levelNum === 4) lavaTex.offset.y += dt*0.12;
     if (levelNum === 3){
       waterTex.offset.x += dt*0.004; waterTex.offset.y += dt*0.002;
@@ -2398,7 +2833,7 @@ function render(now, dt){
     const fl = 0.8 + 0.2*Math.sin(tt*11 + t.ph) * Math.sin(tt*7.3 + t.ph*2);
     const sc = t.big ? 1.15 : 1; t.f1.scale.setScalar(0.55*fl*sc); t.f2.scale.setScalar(0.25*fl*sc);
     if (t.big){ const cd = Math.hypot(t.x - camera.position.x, t.z - camera.position.z), o = clamp((cd - 0.7)/1.3, 0.15, 1); t.f1.material.opacity = o; t.f2.material.opacity = o; }
-    if (k < torchLights.length){ torchLights[k].position.set(t.x, t.pool ? 0.9 : t.big ? 1.6 : 2.2, t.z); torchLights[k].intensity = (levelNum === 2 ? 4.5 : 7)*fl; }
+    if (k < torchLights.length){ torchLights[k].position.set(t.x, t.pool ? 0.9 : t.big ? 1.6 : 2.2, t.z); torchLights[k].intensity = (levelNum === 2 ? 4.5 : levelNum === 5 ? 11 : 7)*fl; }
   });
   if (player.x !== undefined){ lantern.position.set(camera.position.x, camera.position.y + 0.1, camera.position.z); }
   if (vmWeapon && player.weapons) updateViewModel(dt);
@@ -2412,7 +2847,7 @@ showScreen('title');
 requestAnimationFrame(frame);
 
 if (DEBUG) window.__dg = {player, get monsters(){ return monsters; }, get warden(){ return warden; }, grid:() => grid, gate:() => gate, bossRoom:() => bossRoom, exitTile:() => exitTile, startRoom:() => startRoom,
-  get props(){ return props; }, get pickups(){ return pickups; },
+  get props(){ return props; }, get arrows(){ return arrows; }, get pet(){ return pet; }, fog:() => scene.fog.density, get pickups(){ return pickups; },
   regen(sd, lv){ seed = sd; if (lv) levelNum = lv; buildLevel(); }, celldoor:() => celldoor, ladders:() => ladders, climb, spawnSerpent, get serpent(){ return serpent; }, zone:() => player.zone, get projectiles(){ return projectiles; }, level:() => levelNum, info:() => renderer.info.render, sim(sec){ for (let t=0;t<sec && running;t+=1/60) update(1/60); },
   tp(i, j){ player.x = wx(i); player.z = wx(j); }, god(on=true){ window.__god = on; }, rock(){ player.rockPower = true; slotsDirty = true; }, throwRock, give(t){ spawnPickup(t, player.x, player.z); }, seed:() => seed};
 </script>
